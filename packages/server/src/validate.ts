@@ -1,5 +1,5 @@
 import type { Action, PlayerId } from '../../engine/src/index.js';
-import { AVATAR_BODIES, CODE_LENGTH, FACE_MAX_POINTS, FACE_MAX_STROKES, NAME_MAX, type Avatar, type ClientAction } from './protocol.js';
+import { AVATAR_BODIES, CODE_LENGTH, FACE_MAX_POINTS, FACE_MAX_STROKES, NAME_MAX, NOTE_MAX, type Avatar, type ClientAction } from './protocol.js';
 
 const isId = (x: unknown): x is string => typeof x === 'string' && x.length > 0 && x.length <= 64;
 
@@ -8,6 +8,12 @@ export function cleanName(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const name = [...raw.replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, NAME_MAX).join('').trim();
   return name.length > 0 ? name : null;
+}
+
+/** Free text from a playtester: control characters out, whitespace tidied, length capped. May be empty. */
+export function cleanNote(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  return [...raw.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, NOTE_MAX).join('');
 }
 
 export function cleanCode(raw: unknown): string | null {
@@ -43,40 +49,33 @@ export function parseClientAction(raw: unknown): ClientAction | null {
   const a = raw as Record<string, unknown>;
   switch (a.type) {
     case 'start':
+      return typeof a.tutorial === 'boolean' ? { type: 'start', tutorial: a.tutorial } : { type: 'start' };
+    case 'skipTutorial':
     case 'leave':
     case 'playAgain':
-    case 'claimShield':
+    case 'callVote':
       return { type: a.type };
+    case 'addBots':
+      return Number.isInteger(a.count) && (a.count as number) >= 1 && (a.count as number) <= 15 ? { type: 'addBots', count: a.count as number } : null;
+    case 'flag': {
+      const note = cleanNote(a.note ?? '');
+      return note === null ? null : { type: 'flag', note };
+    }
+    case 'feedback': {
+      const note = cleanNote(a.note ?? '');
+      const ok = note !== null && Number.isInteger(a.rating) && (a.rating as number) >= 1 && (a.rating as number) <= 4;
+      return ok ? { type: 'feedback', rating: a.rating as number, note } : null;
+    }
     case 'kick':
       return isId(a.id) ? { type: 'kick', id: a.id } : null;
-    case 'nominateCrew':
-      return Array.isArray(a.crew) && a.crew.length <= 16 && a.crew.every(isId) ? { type: 'nominateCrew', crew: [...a.crew] } : null;
-    case 'addIngredient':
-      return a.ingredient === 'sugar' || a.ingredient === 'salt' ? { type: 'addIngredient', ingredient: a.ingredient } : null;
     case 'vote':
       return isId(a.target) ? { type: 'vote', target: a.target } : null;
-    case 'point':
-      return a.target === null || isId(a.target) ? { type: 'point', target: a.target } : null;
     case 'setAvatar': {
       const avatar = cleanAvatar(a.avatar);
       return avatar ? { type: 'setAvatar', avatar } : null;
     }
-    case 'finalVote':
-      return a.choice === 'end' || a.choice === 'continue' ? { type: 'finalVote', choice: a.choice } : null;
-    case 'recruitResponse':
-      return typeof a.accept === 'boolean' ? { type: 'recruitResponse', accept: a.accept } : null;
-    case 'nightChoice': {
-      const c = a.choice as Record<string, unknown> | null;
-      if (typeof c !== 'object' || c === null) return null;
-      if ((c.kind === 'spoil' || c.kind === 'recruit') && isId(c.target)) {
-        return { type: 'nightChoice', choice: { kind: c.kind, target: c.target } };
-      }
-      if (c.kind === 'doubleSpoil' && Array.isArray(c.targets) && c.targets.length === 2) {
-        const [first, second] = c.targets as unknown[];
-        if (isId(first) && isId(second)) return { type: 'nightChoice', choice: { kind: 'doubleSpoil', targets: [first, second] } };
-      }
-      return null;
-    }
+    case 'nightPick':
+      return isId(a.target) ? { type: 'nightPick', target: a.target } : null;
     default:
       return null;
   }
@@ -85,22 +84,10 @@ export function parseClientAction(raw: unknown): ClientAction | null {
 /** In-game actions map straight onto the engine, stamped with the sender's identity. */
 export function toEngineAction(a: ClientAction, by: PlayerId): Action | null {
   switch (a.type) {
-    case 'nominateCrew':
-      return { type: 'nominateCrew', by, crew: a.crew };
-    case 'addIngredient':
-      return { type: 'addIngredient', by, ingredient: a.ingredient };
-    case 'claimShield':
-      return { type: 'claimShield', by };
     case 'vote':
       return { type: 'vote', by, target: a.target };
-    case 'point':
-      return { type: 'point', by, target: a.target };
-    case 'finalVote':
-      return { type: 'finalVote', by, choice: a.choice };
-    case 'nightChoice':
-      return { type: 'nightChoice', by, choice: a.choice };
-    case 'recruitResponse':
-      return { type: 'recruitResponse', by, accept: a.accept };
+    case 'nightPick':
+      return { type: 'nightPick', by, target: a.target };
     default:
       return null;
   }

@@ -1,3 +1,5 @@
 node_modules/
 dist/
 .DS_Store
+# Gameplay recordings hold names and secret roles: keep them local
+recordings/

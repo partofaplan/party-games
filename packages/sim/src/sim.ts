@@ -5,65 +5,74 @@
  */
 import {
   alivePlayers,
-  aliveBadEggs,
-  apply,
+  aliveKillers,
+  applyInPlace,
   createGame,
-  crewSize,
+  isKillerRole,
   type GameConfig,
   type GameState,
   type PlayerId,
+  type Role,
   type Team,
 } from '../../engine/src/index.js';
 import { nextRandom } from '../../engine/src/rng.js';
 
 export interface BotParams {
-  /** How strongly a Bad Egg "leaks" through table talk each round (0 = perfect poker faces). */
+  /** How strongly a Killer "leaks" through each day's talk (0 = perfect poker faces). */
   tell: number;
   /** Noise on each social read. */
   noise: number;
-  /** Weight of a salted Pantry Run on its crew's suspicion. */
-  pantryWeight: number;
-  /** Chance a Bad Egg on the crew salts the bake (one salter per crew). */
-  saltChance: number;
-  /** How much each Faithful follows the room's consensus vs. their own read. */
+  /** How much each Guest follows the room's consensus vs. their own read. */
   herd: number;
-  /**
-   * How sharply a Faithful turns suspicion into belief at the Final Table. About 0.3 is
-   * well calibrated for the default tell and noise; higher means overconfident bakers.
-   */
-  conviction: number;
-  /** A Faithful votes "Serve the Cake" once they are this sure every Bad Egg is gone. */
-  serveConfidence: number;
-  /** Chance an offered Faithful accepts recruitment. */
-  acceptRecruit: number;
-  /** Chance someone claims the Golden Whisk after a good bake. */
-  shieldChance: number;
-  /** 1 = Bad Eggs use Double Batch the first night it is offered; 0 = they never do. */
-  useDoubleBatch: number;
+  /** How much the room reads into who voted for whom, once the cellar shows what they were. */
+  ballots: number;
+  /** Chance per day that an Inspector who has found a living Killer says so out loud. */
+  claim: number;
+  /** How hard the room swings when somebody claims a role or names a Killer. */
+  belief: number;
+  /** Chance the accused Killer answers "no, I am the Inspector", which splits the room. */
+  counterClaim: number;
+  /** Chance an Inspector or Doctor about to be voted out reveals their role to save themselves. */
+  plea: number;
+  /** Chance a Killer about to be voted out talks their way off the hook with a made-up role. */
+  bluff: number;
+  /** Chance the Killers go straight for a guest who has claimed a role. */
+  hunt: number;
+  /** Chance the Doctor guards a guest who has claimed to be the Inspector. */
+  escort: number;
+  /** Chance the Doctor is their own patient on a night with nobody to escort. */
+  selfCare: number;
 }
 
 export const DEFAULT_BOTS: BotParams = {
-  tell: 0.35,
+  tell: 0.3,
   noise: 1,
-  pantryWeight: 1.5,
-  saltChance: 0.6,
   herd: 0.6,
-  conviction: 0.3,
-  serveConfidence: 0.6,
-  acceptRecruit: 0.5,
-  shieldChance: 0.5,
-  useDoubleBatch: 1,
+  ballots: 1,
+  claim: 0.85,
+  belief: 4,
+  counterClaim: 0.3,
+  plea: 0.5,
+  bluff: 0.2,
+  hunt: 0.85,
+  escort: 0.75,
+  selfCare: 0.3,
 };
 
 export interface GameResult {
   winner: Team;
-  servedWithEgg: boolean;
-  /** The game ended on a unanimous "Serve the Cake" vote. */
-  served: boolean;
+  /** Rounds played. A 'day' opening has no first night, so it has one night fewer than this. */
   rounds: number;
-  pot: number;
-  eggBanishedRound1: boolean;
-  recruited: boolean;
+  /** The first cellar vote caught a Killer. */
+  killerOutDay1: boolean;
+  /** Nights the Doctor's patient was the one attacked. */
+  saves: number;
+  /** Killers the Inspector was told about. */
+  found: number;
+  /** The Inspector was murdered (as opposed to surviving or being voted out). */
+  inspectorMurdered: boolean;
+  /** Guests voted into the cellar by mistake. */
+  misfires: number;
 }
 
 class Rand {
@@ -82,209 +91,232 @@ class Rand {
   }
 }
 
-/** suspicion[observer][target], only meaningful for Faithful observers. */
+/** suspicion[observer][target], only meaningful for observers on the Guests' side. */
 type Suspicion = Map<PlayerId, Map<PlayerId, number>>;
-
-function bump(sus: Suspicion, observer: PlayerId, target: PlayerId, by: number) {
-  const row = sus.get(observer)!;
-  row.set(target, (row.get(target) ?? 0) + by);
-}
-
-const isEgg = (s: GameState, id: PlayerId) => s.players.find((p) => p.id === id)!.role === 'badEgg';
-
-/** Room consensus: average Faithful suspicion of each living player. */
-function publicSuspicion(s: GameState, sus: Suspicion): Map<PlayerId, number> {
-  const out = new Map<PlayerId, number>();
-  const observers = alivePlayers(s).filter((p) => p.role === 'faithful');
-  for (const t of alivePlayers(s)) {
-    let sum = 0;
-    for (const o of observers) if (o.id !== t.id) sum += sus.get(o.id)!.get(t.id) ?? 0;
-    out.set(t.id, observers.length ? sum / observers.length : 0);
-  }
-  return out;
-}
-
-/** Sum over every k-subset of `ids` of the product of its weights. */
-function subsetWeight(ids: PlayerId[], k: number, w: (id: PlayerId) => number): number {
-  if (k === 0) return 1;
-  let total = 0;
-  for (let i = 0; i <= ids.length - k; i++) total += w(ids[i]!) * subsetWeight(ids.slice(i + 1), k - 1, w);
-  return total;
-}
-
-/**
- * A Faithful's belief that every Bad Egg has already left the Final Table. Everyone knew how
- * many eggs were in the room when it began (ovens were open until then); what they don't know
- * is what was inside the ovens that have stayed shut since. So: of all the ways the eggs could
- * be spread over the bakers who sat down, weighted by how suspicious each one looked to me,
- * how much of that weight has every egg among the banished?
- */
-function beliefEggsGone(s: GameState, sus: Suspicion, me: PlayerId, seated: PlayerId[], conviction: number): number {
-  const opened = s.players.filter((p) => !p.alive && !p.sealed && p.role === 'badEgg').length;
-  // The game would be over if no egg had been in the room, whatever the count says (a recruit).
-  const eggs = Math.max(1, s.config!.badEggs - opened);
-  const others = seated.filter((id) => id !== me);
-  const gone = others.filter((id) => !s.players.find((p) => p.id === id)!.alive);
-  if (gone.length < eggs) return 0;
-  const w = (id: PlayerId) => Math.exp(conviction * (sus.get(me)!.get(id) ?? 0));
-  return subsetWeight(gone, eggs, w) / subsetWeight(others, eggs, w);
-}
 
 function argmax(ids: PlayerId[], score: (id: PlayerId) => number): PlayerId {
   return ids.reduce((best, id) => (score(id) > score(best) ? id : best));
 }
 
-/** Optional hook for checking how well calibrated the bots' Final Table beliefs are. */
-export type BeliefProbe = (belief: number, eggsReallyGone: boolean) => void;
-
-export function simulateGame(
-  players: number,
-  seed: number,
-  bots: BotParams,
-  config?: Partial<GameConfig>,
-  probe?: BeliefProbe,
-): GameResult {
+export function simulateGame(players: number, seed: number, bots: BotParams, config?: Partial<GameConfig>): GameResult {
   const r = new Rand(seed * 7919 + 1);
-  let s = createGame(seed);
-  for (let i = 0; i < players; i++) s = apply(s, { type: 'join', id: `p${i}`, name: `p${i}` });
-  s = apply(s, { type: 'start', ...(config ? { config } : {}) });
+  const s: GameState = createGame(seed);
+  const act = (a: Parameters<typeof applyInPlace>[1]) => applyInPlace(s, a);
+  for (let i = 0; i < players; i++) act({ type: 'join', id: `p${i}`, name: `p${i}` });
+  act({ type: 'start', ...(config ? { config } : {}) });
 
+  const roleOf = new Map<PlayerId, Role>(s.players.map((p) => [p.id, p.role]));
+  const kills = (id: PlayerId) => isKillerRole(roleOf.get(id)!);
   const sus: Suspicion = new Map(s.players.map((p) => [p.id, new Map()]));
-  let eggBanishedRound1 = false;
-  let recruited = false;
-  /** Who sat down at the Final Table. */
-  let seated: PlayerId[] | null = null;
+  const living = () => alivePlayers(s).map((p) => p.id);
+  const town = () => living().filter((id) => !kills(id));
+  const bump = (observer: PlayerId, target: PlayerId, by: number) => {
+    const row = sus.get(observer)!;
+    row.set(target, (row.get(target) ?? 0) + by);
+  };
+  /** Something the whole room heard: every Guest's read of `target` moves. */
+  const sway = (target: PlayerId, by: number) => {
+    for (const o of town()) if (o !== target) bump(o, target, by);
+  };
+  /** Room consensus: the average Guest's suspicion of each living player. */
+  const consensus = (): Map<PlayerId, number> => {
+    const observers = town();
+    const out = new Map<PlayerId, number>();
+    for (const t of living()) {
+      let sum = 0;
+      for (const o of observers) if (o !== t) sum += sus.get(o)!.get(t) ?? 0;
+      out.set(t, observers.length ? sum / observers.length : 0);
+    }
+    return out;
+  };
+
+  const inspector = s.players.find((p) => p.role === 'inspector')?.id;
+  const doctor = s.players.find((p) => p.role === 'doctor')?.id;
+  const alive = (id: PlayerId | undefined): id is PlayerId => !!id && s.players.find((p) => p.id === id)!.alive;
+  /**
+   * What the Inspector knows for certain. Kept apart from `sus` on purpose: until it is said
+   * out loud it must not move the room, only the Inspector's own accusation and ballot.
+   */
+  const known = new Map<PlayerId, boolean>();
+  /** How suspicious `observer` finds `target`, certain knowledge included. */
+  const read = (observer: PlayerId, target: PlayerId) => {
+    if (observer === inspector && known.has(target)) return known.get(target) ? 99 : -99;
+    return sus.get(observer)!.get(target) ?? 0;
+  };
+  /** Guests whose role claim the room currently accepts. */
+  const claimed = new Set<PlayerId>();
+  /** Killers the Inspector has named in public. */
+  const named = new Set<PlayerId>();
+  const cleared = new Set<PlayerId>();
+  const pleaded = new Set<PlayerId>();
+  /** An accused Killer who answered with a claim of their own: the cellar door will settle it. */
+  let duel = null as { accused: PlayerId } | null;
+  const result: GameResult = { winner: 'guests', rounds: 0, killerOutDay1: false, saves: 0, found: 0, inspectorMurdered: false, misfires: 0 };
+
+  /** The Inspector tells the room everything they know. */
+  const comeClean = () => {
+    if (!alive(inspector)) return;
+    for (const f of s.findings) {
+      if (!alive(f.target)) continue;
+      if (f.killer && !named.has(f.target)) {
+        named.add(f.target);
+        if (!duel && r.next() < bots.counterClaim) {
+          duel = { accused: f.target };
+          sway(f.target, bots.belief / 2);
+          sway(inspector, bots.belief / 2);
+          continue;
+        }
+        sway(f.target, bots.belief);
+      } else if (!f.killer && !cleared.has(f.target)) {
+        cleared.add(f.target);
+        sway(f.target, -bots.belief / 2);
+      }
+    }
+    if (!duel && !claimed.has(inspector)) {
+      claimed.add(inspector);
+      sway(inspector, -bots.belief);
+    }
+  };
 
   for (let guard = 0; guard < 500 && s.phase !== 'END'; guard++) {
     switch (s.phase) {
       case 'ROLE_REVEAL':
-      case 'BREAKFAST':
-      case 'PANTRY_RESULT':
-      case 'REVEAL': {
-        if (s.phase === 'PANTRY_RESULT' && s.pantry!.success && r.next() < bots.shieldChance) {
-          s = apply(s, { type: 'claimShield', by: r.pick(alivePlayers(s)).id });
+        act({ type: 'advance' });
+        break;
+
+      case 'NIGHT': {
+        const pub = consensus();
+        const killers = aliveKillers(s).map((p) => p.id);
+        const prey = town();
+        // The Killers go for a guest with a known role, or else for the sharpest Guest:
+        // the one who suspects them most.
+        const sharpness = (id: PlayerId) => killers.reduce((sum, k) => sum + (sus.get(id)!.get(k) ?? 0), 0);
+        const exposed = [inspector, doctor].filter((id): id is PlayerId => alive(id) && claimed.has(id));
+        const victim = exposed.length && r.next() < bots.hunt ? exposed[0]! : argmax(prey, sharpness);
+        // The Doctor escorts a claimed Inspector when allowed, sometimes looks after
+        // themselves, and otherwise watches over whoever the room trusts most.
+        let patient: PlayerId | null = null;
+        if (alive(doctor)) {
+          const allowed = living().filter((id) => id !== s.lastGuarded && (id !== doctor || s.config!.doctorSelf));
+          if (alive(inspector) && claimed.has(inspector) && allowed.includes(inspector) && r.next() < bots.escort) patient = inspector;
+          else if (allowed.includes(doctor) && r.next() < bots.selfCare) patient = doctor;
+          else {
+            const others = allowed.filter((id) => id !== doctor);
+            patient = others.length ? argmax(others, (id) => -(sus.get(doctor)!.get(id) ?? 0) + r.next()) : allowed[0] ?? null;
+          }
         }
-        if (s.phase === 'REVEAL' && s.round === 1 && s.lastBanished?.role === 'badEgg') eggBanishedRound1 = true;
-        s = apply(s, { type: 'advance' });
-        break;
-      }
-
-      case 'PANTRY_NOMINATE': {
-        const head = s.pantry!.headBaker;
-        const size = crewSize(alivePlayers(s).length, s.config);
-        const pub = publicSuspicion(s, sus);
-        const trust = (id: PlayerId) =>
-          isEgg(s, head) ? (pub.get(id) ?? 0) : (sus.get(head)!.get(id) ?? 0) * (1 - bots.herd) + (pub.get(id) ?? 0) * bots.herd;
-        const others = alivePlayers(s)
-          .map((p) => p.id)
-          .filter((id) => id !== head)
-          .sort((a, b) => trust(a) - trust(b));
-        s = apply(s, { type: 'nominateCrew', by: head, crew: [head, ...others.slice(0, size - 1)] });
-        break;
-      }
-
-      case 'PANTRY_BAKE': {
-        const crew = s.pantry!.crew;
-        const crewEggs = crew.filter((id) => isEgg(s, id));
-        const salter = crewEggs.length && r.next() < bots.saltChance ? r.pick(crewEggs) : null;
-        for (const id of crew) s = apply(s, { type: 'addIngredient', by: id, ingredient: id === salter ? 'salt' : 'sugar' });
-        // Faithful update suspicion from the public result.
-        const salts = s.pantry!.salts!;
-        for (const o of alivePlayers(s).filter((p) => p.role === 'faithful')) {
-          const suspects = crew.filter((id) => id !== o.id);
-          for (const id of suspects) bump(sus, o.id, id, salts > 0 ? (bots.pantryWeight * salts) / suspects.length : -0.2);
+        for (const id of living()) {
+          if (s.phase !== 'NIGHT') break;
+          let target: PlayerId;
+          if (kills(id)) target = victim;
+          else if (id === doctor && patient) target = patient;
+          else if (id === inspector) {
+            const seen = new Set(s.findings.map((f) => f.target));
+            const fresh = living().filter((t) => t !== id && !seen.has(t));
+            const pool = fresh.length ? fresh : living().filter((t) => t !== id);
+            target = argmax(pool, (t) => read(id, t) * (1 - bots.herd) + (pub.get(t) ?? 0) * bots.herd);
+          } else {
+            target = argmax(living().filter((t) => t !== id), (t) => read(id, t));
+          }
+          act({ type: 'nightPick', by: id, target });
         }
         break;
       }
 
-      case 'TABLE': {
-        if (s.finalTable) seated ??= alivePlayers(s).map((p) => p.id);
+      case 'MORNING': {
+        const night = s.lastNight!;
+        if (night.attacked && !night.murdered) result.saves++;
+        if (night.murdered === inspector) result.inspectorMurdered = true;
+        const finding = s.findings.at(-1);
+        if (finding && finding.round === night.round && alive(inspector)) {
+          if (finding.killer) result.found++;
+          // What the Inspector learns, they believe.
+          known.set(finding.target, finding.killer);
+        }
+        act({ type: 'advance' });
+        break;
+      }
+
+      case 'PARLOUR': {
         // Table talk: everyone hears the same arguments, so most of the noise is a shared
         // "room impression" of each player (a confident liar fools the whole table), plus a
         // smaller personal gut feeling. Independent-only noise would average away and make
         // the room unrealistically psychic.
-        const impression = new Map(alivePlayers(s).map((t) => [t.id, r.gauss() * bots.noise]));
-        for (const o of alivePlayers(s).filter((p) => p.role === 'faithful')) {
-          for (const t of alivePlayers(s)) {
-            if (t.id === o.id) continue;
-            const signal = t.role === 'badEgg' ? bots.tell : 0;
-            bump(sus, o.id, t.id, signal + impression.get(t.id)! + r.gauss() * bots.noise * 0.5);
+        const impression = new Map(living().map((t) => [t, r.gauss() * bots.noise]));
+        for (const o of town()) {
+          for (const t of living()) {
+            if (t === o) continue;
+            bump(o, t, (kills(t) ? bots.tell : 0) + impression.get(t)! + r.gauss() * bots.noise * 0.5);
           }
         }
-        s = apply(s, { type: 'advance' });
+        // The Inspector speaks up once there is a living Killer to name.
+        // Once out in the open they keep sharing what each night shows.
+        if (alive(inspector)) {
+          const news = s.findings.some((f) => f.killer && alive(f.target) && !named.has(f.target));
+          if (claimed.has(inspector) || (news && r.next() < bots.claim)) comeClean();
+        }
+        // Whoever the room is about to lock up gets a last word.
+        const pub = consensus();
+        const doomed = argmax(living(), (id) => pub.get(id) ?? 0);
+        if (!pleaded.has(doomed) && !claimed.has(doomed) && doomed !== duel?.accused) {
+          pleaded.add(doomed);
+          if (doomed === inspector && r.next() < bots.plea) comeClean();
+          else if (doomed === doctor && r.next() < bots.plea) {
+            claimed.add(doomed);
+            sway(doomed, -bots.belief);
+          } else if (kills(doomed) && !named.has(doomed) && r.next() < bots.bluff) sway(doomed, -bots.belief / 2);
+        }
+        act({ type: 'advance' });
         break;
       }
 
       case 'VOTE': {
-        const pub = publicSuspicion(s, sus);
-        const candidates = s.vote!.candidates ?? alivePlayers(s).map((p) => p.id);
-        // Bad Eggs pile onto the most-suspected Faithful.
-        const faithfulCands = candidates.filter((id) => !isEgg(s, id));
-        const eggTarget = faithfulCands.length ? argmax(faithfulCands, (id) => pub.get(id) ?? 0) : null;
-        for (const p of alivePlayers(s)) {
+        const pub = consensus();
+        const candidates = s.vote!.candidates ?? living();
+        // Killers pile onto whichever Guest the room already suspects most.
+        const scapegoats = candidates.filter((id) => !kills(id));
+        const killerTarget = scapegoats.length ? argmax(scapegoats, (id) => pub.get(id) ?? 0) : null;
+        for (const id of living()) {
           if (s.phase !== 'VOTE') break;
-          const options = candidates.filter((id) => id !== p.id);
+          const options = candidates.filter((c) => c !== id);
           if (!options.length) continue;
           let target: PlayerId;
-          if (p.role === 'badEgg') {
-            target = eggTarget ?? options[0]!;
-          } else {
-            const own = sus.get(p.id)!;
-            target = argmax(options, (id) => (own.get(id) ?? 0) * (1 - bots.herd) + (pub.get(id) ?? 0) * bots.herd);
+          if (kills(id)) target = killerTarget && killerTarget !== id ? killerTarget : options[0]!;
+          else {
+            target = argmax(options, (c) => read(id, c) * (1 - bots.herd) + (pub.get(c) ?? 0) * bots.herd);
           }
-          s = apply(s, { type: 'vote', by: p.id, target });
+          act({ type: 'vote', by: id, target });
         }
         break;
       }
 
-      case 'NIGHT': {
-        const eggs = aliveBadEggs(s);
-        const victims = alivePlayers(s).filter((p) => p.role === 'faithful');
-        if (s.night!.recruitAvailable) {
-          // Recruit the most trusted Faithful.
-          const pub = publicSuspicion(s, sus);
-          const target = victims.reduce((a, b) => ((pub.get(a.id) ?? 0) < (pub.get(b.id) ?? 0) ? a : b)).id;
-          for (const e of eggs) s = apply(s, { type: 'nightChoice', by: e.id, choice: { kind: 'recruit', target } });
-          break;
-        }
-        // Spoil the sharpest unshielded Faithful: the one who most suspects the eggs.
-        const sharpness = (id: PlayerId) => eggs.reduce((sum, e) => sum + (sus.get(id)!.get(e.id) ?? 0), 0);
-        const open = victims.filter((p) => !p.shielded);
-        const target = argmax((open.length ? open : victims).map((p) => p.id), sharpness);
-        if (s.night!.doubleBatchAvailable && bots.useDoubleBatch) {
-          // Use the power as soon as it is offered: take the two sharpest Faithful.
-          const pool = (open.length >= 2 ? open : victims).map((p) => p.id).sort((a, b) => sharpness(b) - sharpness(a));
-          const targets: [PlayerId, PlayerId] = [pool[0]!, pool[1]!];
-          for (const e of eggs) s = apply(s, { type: 'nightChoice', by: e.id, choice: { kind: 'doubleSpoil', targets } });
-          break;
-        }
-        for (const e of eggs) s = apply(s, { type: 'nightChoice', by: e.id, choice: { kind: 'spoil', target } });
-        break;
-      }
-
-      case 'RECRUIT_OFFER': {
-        const target = s.recruit.offeredTo!;
-        const accept = r.next() < bots.acceptRecruit;
-        if (accept) {
-          recruited = true;
-          sus.set(target, new Map()); // they know the truth now; their reads no longer matter
-        }
-        s = apply(s, { type: 'recruitResponse', by: target, accept });
-        break;
-      }
-
-      case 'FINAL_VOTE': {
-        for (const p of alivePlayers(s)) {
-          if (s.phase !== 'FINAL_VOTE') break;
-          // Bad Eggs always want the cake served. A Faithful serves only when confident.
-          let choice: 'end' | 'continue' = 'end';
-          if (p.role === 'faithful') {
-            const belief = beliefEggsGone(s, sus, p.id, seated!, bots.conviction);
-            probe?.(belief, aliveBadEggs(s).length === 0);
-            if (belief < bots.serveConfidence) choice = 'continue';
+      case 'REVEAL': {
+        const out = s.lastCellar!;
+        const guilty = isKillerRole(out.role);
+        if (s.round === 1 && guilty) result.killerOutDay1 = true;
+        if (!guilty) result.misfires++;
+        // Everyone re-reads the ballots now that they know what was behind the door.
+        const vote = [...s.log].reverse().find((e) => e.t === 'vote');
+        if (vote?.t === 'vote') {
+          for (const voter of living()) {
+            const ballot = vote.ballots[voter];
+            if (!ballot) continue;
+            const shift = ballot === out.id ? (guilty ? -0.15 : 0.1) : guilty ? 0.075 : 0;
+            if (shift) sway(voter, shift * bots.ballots);
           }
-          s = apply(s, { type: 'finalVote', by: p.id, choice });
         }
+        // The door settles a duel of claims: whoever is left was lying, or was not.
+        if (duel && inspector) {
+          if (out.id === inspector) {
+            sway(duel.accused, bots.belief * 2);
+            duel = null;
+          } else if (out.id === duel.accused) {
+            claimed.add(inspector);
+            sway(inspector, -bots.belief * 2);
+            duel = null;
+          }
+        }
+        act({ type: 'advance' });
         break;
       }
 
@@ -293,44 +325,44 @@ export function simulateGame(
     }
   }
   if (s.phase !== 'END') throw new Error('Sim did not terminate');
-  return { winner: s.winner!, servedWithEgg: s.winner === 'badEggs' && s.log.at(-2)?.t === 'finalVote', served: s.log.at(-2)?.t === 'finalVote', rounds: s.round, pot: s.pot, eggBanishedRound1, recruited };
+  result.winner = s.winner!;
+  result.rounds = s.round;
+  return result;
 }
 
 export interface Summary {
   players: number;
   games: number;
-  faithfulWinRate: number;
+  guestsWinRate: number;
   avgRounds: number;
-  avgPot: number;
-  eggBanishedRound1Rate: number;
-  recruitRate: number;
-  /** Share of games that ended with a unanimous "Serve the Cake" while a Bad Egg was alive. */
-  servedWithEggRate: number;
-  /** Share of games that ended on any unanimous "Serve the Cake" vote. */
-  servedRate: number;
+  killerOutDay1Rate: number;
+  savesPerGame: number;
+  foundPerGame: number;
+  inspectorMurderedRate: number;
+  misfiresPerGame: number;
 }
 
 export function simulate(players: number, games: number, bots: BotParams, config?: Partial<GameConfig>, seed = 1): Summary {
-  let fw = 0, rounds = 0, pot = 0, r1 = 0, rec = 0, served = 0, servedAny = 0;
+  let wins = 0, rounds = 0, day1 = 0, saves = 0, found = 0, murdered = 0, misfires = 0;
   for (let g = 0; g < games; g++) {
     const res = simulateGame(players, seed + g, bots, config);
-    if (res.winner === 'faithful') fw++;
+    if (res.winner === 'guests') wins++;
     rounds += res.rounds;
-    pot += res.pot;
-    if (res.eggBanishedRound1) r1++;
-    if (res.recruited) rec++;
-    if (res.servedWithEgg) served++;
-    if (res.served) servedAny++;
+    if (res.killerOutDay1) day1++;
+    saves += res.saves;
+    found += res.found;
+    if (res.inspectorMurdered) murdered++;
+    misfires += res.misfires;
   }
   return {
     players,
     games,
-    faithfulWinRate: fw / games,
+    guestsWinRate: wins / games,
     avgRounds: rounds / games,
-    avgPot: pot / games,
-    eggBanishedRound1Rate: r1 / games,
-    recruitRate: rec / games,
-    servedWithEggRate: served / games,
-    servedRate: servedAny / games,
+    killerOutDay1Rate: day1 / games,
+    savesPerGame: saves / games,
+    foundPerGame: found / games,
+    inspectorMurderedRate: murdered / games,
+    misfiresPerGame: misfires / games,
   };
 }

@@ -1,403 +1,361 @@
 import { describe, expect, it } from 'vitest';
 import {
   alivePlayers,
-  aliveBadEggs,
   apply,
   createGame,
-  crewSize,
   defaultConfig,
   GameError,
+  isKillerRole,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  rolesFor,
   viewFor,
-  type Action,
-  type GameState,
   type GameConfig,
+  type GameState,
+  type PlayerId,
+  type Role,
 } from '../src/index.js';
 
-function lobby(n: number, seed = 1): GameState {
+/** Spelled out, so these tests do not move when the balance table does. */
+const PLAIN: GameConfig = { killers: 2, inspector: true, doctor: true, mastermind: false, opening: 'murder', doctorSelf: true };
+
+function lobby(n: number, seed = 7): GameState {
   let s = createGame(seed);
-  for (let i = 0; i < n; i++) s = apply(s, { type: 'join', id: `p${i}`, name: `Baker ${i}` });
+  for (let i = 0; i < n; i++) s = apply(s, { type: 'join', id: `p${i}`, name: `P${i}` });
   return s;
 }
 
-function run(s: GameState, ...actions: Action[]): GameState {
-  return actions.reduce(apply, s);
+/** A game of `n` on its first night (or in the parlour, with a 'day' opening). */
+function started(n: number, seed = 7, config: Partial<GameConfig> = {}): GameState {
+  return apply(apply(lobby(n, seed), { type: 'start', config: { ...PLAIN, ...config } }), { type: 'advance' });
 }
 
-function started(n: number, seed = 1, config?: Partial<GameConfig>): GameState {
-  return run(lobby(n, seed), { type: 'start', ...(config ? { config } : {}) });
-}
+const ids = (s: GameState, role: Role) => s.players.filter((p) => p.role === role).map((p) => p.id);
+const one = (s: GameState, role: Role) => ids(s, role)[0]!;
+const killers = (s: GameState) => s.players.filter((p) => isKillerRole(p.role)).map((p) => p.id);
+const living = (s: GameState) => alivePlayers(s).map((p) => p.id);
 
-/** One Bad Egg and no twists, whatever the balance table currently says for this size. */
-const PLAIN: Partial<GameConfig> = { badEggs: 1, finalTableAt: 4, recruitment: false, doubleBatch: false, quietFirstNight: false };
-
-const eggs = (s: GameState) => s.players.filter((p) => p.role === 'badEgg').map((p) => p.id);
-const faithful = (s: GameState) => alivePlayers(s).filter((p) => p.role === 'faithful').map((p) => p.id);
-
-/** ROLE_REVEAL -> PANTRY_NOMINATE */
-function toPantry(s: GameState): GameState {
-  return run(s, { type: 'advance' }, { type: 'advance' });
-}
-
-/** Nominate the first N alive players, everyone adds sugar. */
-function sweetBake(s: GameState): GameState {
-  const crew = alivePlayers(s).slice(0, crewSize(alivePlayers(s).length)).map((p) => p.id);
-  s = apply(s, { type: 'nominateCrew', by: s.pantry!.headBaker, crew });
-  for (const id of crew) s = apply(s, { type: 'addIngredient', by: id, ingredient: 'sugar' });
-  return s;
-}
-
-/** All alive players vote for `target` (target votes for someone else). */
-function banish(s: GameState, target: string): GameState {
+/** Everybody picks: Killers `victim`, the Doctor `patient`, the Inspector `suspect`; plain Guests pick anyone. */
+function night(s: GameState, plan: { victim?: PlayerId; patient?: PlayerId; suspect?: PlayerId } = {}): GameState {
+  const victim = plan.victim ?? living(s).find((id) => !killers(s).includes(id))!;
   for (const p of alivePlayers(s)) {
-    const t = p.id === target ? alivePlayers(s).find((x) => x.id !== target)!.id : target;
-    s = apply(s, { type: 'vote', by: p.id, target: t });
+    if (s.phase !== 'NIGHT') break;
+    const others = living(s).filter((id) => id !== p.id);
+    let target = others[0]!;
+    if (isKillerRole(p.role)) target = victim;
+    // Left to themselves, the Doctor never gets in the way.
+    else if (p.role === 'doctor') target = plan.patient ?? others.find((id) => id !== s.lastGuarded && id !== victim)!;
+    else if (p.role === 'inspector') target = plan.suspect ?? target;
+    s = apply(s, { type: 'nightPick', by: p.id, target });
   }
   return s;
 }
 
-describe('setup', () => {
-  it('requires 6-16 players', () => {
-    expect(() => run(lobby(5), { type: 'start' })).toThrow(GameError);
-    let s = lobby(16);
-    expect(() => apply(s, { type: 'join', id: 'x', name: 'x' })).toThrow(/full/);
+/** Morning, parlour, and a vote in which everybody locks up `target` (who votes for someone else). */
+function lockUp(s: GameState, target: PlayerId): GameState {
+  if (s.phase === 'MORNING') s = apply(s, { type: 'advance' });
+  if (s.phase === 'PARLOUR') s = apply(s, { type: 'advance' });
+  for (const id of living(s)) {
+    if (s.phase !== 'VOTE') break;
+    s = apply(s, { type: 'vote', by: id, target: id === target ? living(s).find((x) => x !== target)! : target });
+  }
+  return s;
+}
+
+describe('lobby and start', () => {
+  it('needs enough guests and holds no more than the maximum', () => {
+    expect(() => apply(lobby(MIN_PLAYERS - 1), { type: 'start' })).toThrow(GameError);
+    expect(() => apply(lobby(MAX_PLAYERS), { type: 'join', id: 'x', name: 'X' })).toThrow(/full/);
   });
 
-  it.each([
-    [6, 2],
-    [8, 2],
-    [12, 3],
-    [14, 2],
-    [16, 4],
-  ])('%i players get %i Bad Egg(s)', (n, expected) => {
-    expect(eggs(started(n))).toHaveLength(expected);
+  it('deals exactly the roles the config asks for', () => {
+    for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
+      const config = defaultConfig(n);
+      const s = apply(lobby(n, n), { type: 'start' });
+      expect(s.players.map((p) => p.role).sort()).toEqual(rolesFor(config, n).sort());
+      expect(killers(s)).toHaveLength(config.killers);
+      expect(ids(s, 'inspector')).toHaveLength(config.inspector ? 1 : 0);
+      expect(ids(s, 'doctor')).toHaveLength(config.doctor ? 1 : 0);
+      expect(ids(s, 'mastermind')).toHaveLength(config.mastermind ? 1 : 0);
+      // Never so many Killers that one bad day ends it before anybody has spoken twice.
+      expect(config.killers * 3).toBeLessThanOrEqual(n);
+    }
   });
 
   it('is deterministic for a seed', () => {
-    expect(eggs(started(10, 42))).toEqual(eggs(started(10, 42)));
+    const play = () => lockUp(night(started(9, 42)), 'p3');
+    expect(play()).toEqual(play());
+  });
+
+  it('can open with the how-to-play intro', () => {
+    const s = apply(lobby(6), { type: 'start', tutorial: true });
+    expect(s.phase).toBe('TUTORIAL');
+    expect(apply(s, { type: 'advance' }).phase).toBe('ROLE_REVEAL');
+  });
+
+  it('lets a guest leave the lobby, but not a game', () => {
+    expect(apply(lobby(6), { type: 'leave', id: 'p2' }).players).toHaveLength(5);
+    expect(() => apply(started(6), { type: 'leave', id: 'p2' })).toThrow(GameError);
   });
 });
 
-describe('pantry run', () => {
-  it('adds to the pot when all sugar', () => {
-    const s = sweetBake(toPantry(started(8)));
-    expect(s.phase).toBe('PANTRY_RESULT');
-    expect(s.pantry!.success).toBe(true);
-    expect(s.pot).toBe(1000);
+describe('the night', () => {
+  it('waits for every living player, so busy thumbs give nothing away', () => {
+    let s = started(8);
+    const everyone = living(s);
+    for (const id of everyone.slice(0, -1)) {
+      const target = everyone.find((t) => t !== id && !(killers(s).includes(id) && killers(s).includes(t)))!;
+      s = apply(s, { type: 'nightPick', by: id, target });
+      expect(s.phase).toBe('NIGHT');
+    }
+    const last = everyone.at(-1)!;
+    s = apply(s, { type: 'nightPick', by: last, target: everyone.find((t) => t !== last && !(killers(s).includes(last) && killers(s).includes(t)))! });
+    expect(s.phase).toBe('MORNING');
   });
 
-  it('a single salt ruins the bake and reports the count', () => {
-    let s = toPantry(started(8));
-    const egg = eggs(s)[0]!;
-    const others = faithful(s).slice(0, crewSize(8) - 1);
-    s = apply(s, { type: 'nominateCrew', by: s.pantry!.headBaker, crew: [egg, ...others] });
-    s = apply(s, { type: 'addIngredient', by: egg, ingredient: 'salt' });
-    for (const id of others) s = apply(s, { type: 'addIngredient', by: id, ingredient: 'sugar' });
-    expect(s.pantry!.salts).toBe(1);
-    expect(s.pot).toBe(0);
+  it('murders the Killers\' victim and shows the room who died', () => {
+    const s0 = started(8);
+    const victim = one(s0, 'guest');
+    const s = night(s0, { victim });
+    expect(s.phase).toBe('MORNING');
+    expect(s.players.find((p) => p.id === victim)).toMatchObject({ alive: false, eliminatedBy: 'murdered' });
+    expect(viewFor(s, 'host').lastNight).toEqual({ round: 1, murdered: victim, survived: false });
+    // The dead show their role.
+    expect(viewFor(s, 'host').players.find((p) => p.id === victim)!.role).toBe('guest');
   });
 
-  it('faithful cannot add salt and only the head baker nominates', () => {
-    let s = toPantry(started(8));
-    const notHead = alivePlayers(s).find((p) => p.id !== s.pantry!.headBaker)!.id;
-    expect(() => apply(s, { type: 'nominateCrew', by: notHead, crew: ['p0', 'p1', 'p2'] })).toThrow(/Head Baker/);
-    const f = faithful(s).slice(0, 3);
-    s = apply(s, { type: 'nominateCrew', by: s.pantry!.headBaker, crew: f });
-    expect(() => apply(s, { type: 'addIngredient', by: f[0]!, ingredient: 'salt' })).toThrow(/sugar/);
+  it('lets the Doctor save the victim, and tells only the right people the details', () => {
+    const s0 = started(8);
+    const victim = one(s0, 'guest');
+    const s = night(s0, { victim, patient: victim });
+    expect(living(s)).toHaveLength(8);
+    expect(viewFor(s, 'host').lastNight).toEqual({ round: 1, murdered: null, survived: true });
+    expect(viewFor(s, one(s, 'doctor')).lastNight).toMatchObject({ iSavedThem: true });
+    expect(viewFor(s, killers(s)[0]!).lastNight).toMatchObject({ attacked: victim });
+    expect(viewFor(s, victim).lastNight).toEqual({ round: 1, murdered: null, survived: true });
   });
 
-  it('golden whisk costs the pot and blocks a spoil', () => {
-    let s = sweetBake(toPantry(started(8)));
-    const target = faithful(s)[0]!;
-    s = apply(s, { type: 'claimShield', by: target });
-    expect(s.pot).toBe(500);
-    expect(() => apply(s, { type: 'claimShield', by: faithful(s)[1]! })).toThrow(/taken/);
-    s = run(s, { type: 'advance' }, { type: 'advance' });
-    s = banish(s, faithful(s)[1]!);
+  it('stops the Doctor guarding the same guest two nights running', () => {
+    let s = started(9);
+    const doctor = one(s, 'doctor');
+    const patient = ids(s, 'guest')[0]!;
+    const victim = ids(s, 'guest')[1]!;
+    s = night(s, { victim, patient });
+    s = lockUp(s, ids(s, 'guest')[2]!);
     s = apply(s, { type: 'advance' });
     expect(s.phase).toBe('NIGHT');
-    for (const e of aliveBadEggs(s)) s = apply(s, { type: 'nightChoice', by: e.id, choice: { kind: 'spoil', target } });
-    expect(s.phase).toBe('BREAKFAST');
-    expect(s.lastNight).toEqual({ spoiled: [], shieldSaved: [target], recruited: false });
-    expect(s.players.find((p) => p.id === target)!.alive).toBe(true);
+    expect(viewFor(s, doctor).night!.cantGuard).toBe(patient);
+    expect(viewFor(s, 'host').night!.cantGuard).toBeUndefined();
+    expect(() => apply(s, { type: 'nightPick', by: doctor, target: patient })).toThrow(/last night/);
+    expect(() => apply(s, { type: 'nightPick', by: doctor, target: doctor })).not.toThrow();
+  });
+
+  it('can forbid the Doctor from being their own patient', () => {
+    const s = started(8, 7, { doctorSelf: false });
+    expect(() => apply(s, { type: 'nightPick', by: one(s, 'doctor'), target: one(s, 'doctor') })).toThrow(/own patient/);
+  });
+
+  it('tells the Inspector the truth about a Killer and about a Guest', () => {
+    let s = started(9);
+    const inspector = one(s, 'inspector');
+    const killer = one(s, 'killer');
+    s = night(s, { suspect: killer, victim: ids(s, 'guest')[0]! });
+    expect(viewFor(s, inspector).findings).toEqual([{ round: 1, target: killer, killer: true }]);
+    // Nobody else gets to see it.
+    expect(viewFor(s, 'host').findings).toBeNull();
+    expect(viewFor(s, killer).findings).toBeNull();
+    s = lockUp(s, ids(s, 'guest')[1]!);
+    s = night(apply(s, { type: 'advance' }), { suspect: one(s, 'doctor'), victim: ids(s, 'guest')[2]! });
+    expect(viewFor(s, inspector).findings).toHaveLength(2);
+    expect(viewFor(s, inspector).findings![1]).toMatchObject({ killer: false });
+  });
+
+  it('hides the Mastermind from the Inspector', () => {
+    const s0 = started(9, 7, { mastermind: true });
+    expect(ids(s0, 'mastermind')).toHaveLength(1);
+    expect(ids(s0, 'killer')).toHaveLength(1);
+    const s = night(s0, { suspect: one(s0, 'mastermind'), victim: ids(s0, 'guest')[0]! });
+    expect(s.findings).toEqual([{ round: 1, target: one(s0, 'mastermind'), killer: false }]);
+  });
+
+  it('keeps Killers off each other and everyone else off themselves', () => {
+    const s = started(8);
+    const [a, b] = killers(s);
+    expect(() => apply(s, { type: 'nightPick', by: a!, target: b! })).toThrow(/each other/);
+    expect(() => apply(s, { type: 'nightPick', by: one(s, 'guest'), target: one(s, 'guest') })).toThrow(/somebody else/);
+    expect(() => apply(s, { type: 'nightPick', by: one(s, 'inspector'), target: one(s, 'inspector') })).toThrow(GameError);
+  });
+
+  it('settles disagreeing Killers by majority, and lets fate pick when they sleep through it', () => {
+    let s = started(12, 3, { killers: 3 });
+    const [a, b, c] = killers(s);
+    const [x, y] = ids(s, 'guest');
+    s = apply(s, { type: 'nightPick', by: a!, target: x! });
+    s = apply(s, { type: 'nightPick', by: b!, target: y! });
+    s = apply(s, { type: 'nightPick', by: c!, target: y! });
+    s = apply(s, { type: 'timeout' });
+    expect(s.lastNight!.attacked).toBe(y);
+
+    const asleep = apply(started(8), { type: 'timeout' });
+    expect(asleep.lastNight!.murdered).not.toBeNull();
+    expect(killers(asleep)).not.toContain(asleep.lastNight!.murdered);
+  });
+
+  it('lets everybody change their mind until the night is over', () => {
+    let s = started(8);
+    const k = killers(s)[0]!;
+    const [x, y] = ids(s, 'guest');
+    s = apply(s, { type: 'nightPick', by: k, target: x! });
+    s = apply(s, { type: 'nightPick', by: k, target: y! });
+    expect(viewFor(s, k).night).toMatchObject({ myPick: y, killerPicks: { [k]: y } });
+    expect(viewFor(s, x!).night!.killerPicks).toBeUndefined();
+    expect(viewFor(s, 'host').night!.ready).toEqual([k]);
+  });
+
+  it('has a quiet first night when asked: nobody dies, but the Inspector still looks', () => {
+    let s = started(6, 7, { opening: 'quiet' });
+    expect(viewFor(s, 'host').night!.quiet).toBe(true);
+    s = night(s, { suspect: one(s, 'killer') });
+    expect(living(s)).toHaveLength(6);
+    expect(viewFor(s, 'host').lastNight).toEqual({ round: 1, murdered: null, survived: false });
+    expect(s.findings).toHaveLength(1);
+    s = lockUp(s, one(s, 'guest'));
+    s = apply(s, { type: 'advance' });
+    expect(s.night!.quiet).toBe(false);
+  });
+
+  it("can skip the first night altogether with a 'day' opening", () => {
+    let s = started(7, 7, { opening: 'day' });
+    expect(s).toMatchObject({ phase: 'PARLOUR', round: 1, lastNight: null });
+    s = lockUp(s, one(s, 'guest'));
+    s = apply(s, { type: 'advance' });
+    expect(s).toMatchObject({ phase: 'NIGHT', round: 2 });
   });
 });
 
-describe('banishment', () => {
-  it('an exact tie goes to a re-vote restricted to the tied players', () => {
-    let s = run(sweetBake(toPantry(started(6, 1, PLAIN))), { type: 'advance' }, { type: 'advance' });
-    const ids = alivePlayers(s).map((p) => p.id); // p0..p5
-    const ballots: [string, string][] = [
-      ['p0', 'p1'], ['p1', 'p0'], ['p2', 'p0'], ['p3', 'p1'], ['p4', 'p2'], ['p5', 'p3'],
-    ];
-    expect(ids).toHaveLength(6);
-    for (const [by, target] of ballots) s = apply(s, { type: 'vote', by, target });
-    expect(s.phase).toBe('VOTE');
-    expect(s.vote!.isRevote).toBe(true);
-    expect(s.vote!.candidates!.sort()).toEqual(['p0', 'p1']);
-    expect(() => apply(s, { type: 'vote', by: 'p2', target: 'p3' })).toThrow(/candidate/);
-    // Tie again: oven decides.
-    for (const [by, target] of [['p0', 'p1'], ['p1', 'p0'], ['p2', 'p0'], ['p3', 'p1'], ['p4', 'p0'], ['p5', 'p1']]) {
-      s = apply(s, { type: 'vote', by: by!, target: target! });
-    }
+describe('the parlour and the vote', () => {
+  it('locks up the guest with the most votes and opens the door on their role', () => {
+    const s0 = night(started(8));
+    const killer = one(s0, 'killer');
+    const s = lockUp(s0, killer);
     expect(s.phase).toBe('REVEAL');
+    expect(s.lastCellar).toEqual({ id: killer, role: 'killer' });
+    expect(viewFor(s, 'host').lastCellar).toEqual({ id: killer, role: 'killer' });
+    expect(Object.keys(viewFor(s, 'host').revealedBallots!)).toHaveLength(living(s0).length);
+  });
+
+  it('keeps ballots secret until they are all in', () => {
+    let s = apply(apply(night(started(8)), { type: 'advance' }), { type: 'advance' });
+    const [a, b, c] = living(s);
+    s = apply(s, { type: 'vote', by: a!, target: b! });
+    expect(viewFor(s, c!).vote).toEqual({ candidates: null, isRevote: false, voted: [a] });
+    expect(viewFor(s, a!).vote!.myBallot).toBe(b);
+    expect(viewFor(s, c!).revealedBallots).toBeNull();
+    expect(() => apply(s, { type: 'vote', by: a!, target: a! })).toThrow(/yourself/);
+  });
+
+  it('re-votes between tied guests, then lets the cellar door pick', () => {
+    let s = apply(apply(night(started(9)), { type: 'advance' }), { type: 'advance' });
+    const everyone = living(s);
+    const [a, b] = everyone;
+    everyone.forEach((id, i) => {
+      if (s.phase === 'VOTE' && !s.vote!.isRevote) s = apply(s, { type: 'vote', by: id, target: id === a ? b! : id === b ? a! : i % 2 ? a! : b! });
+    });
+    expect(s.vote!.isRevote).toBe(true);
+    expect([...s.vote!.candidates!].sort()).toEqual([a, b].sort());
+    expect(() => apply(s, { type: 'vote', by: everyone[2]!, target: everyone[3]! })).toThrow(/re-vote/);
+    s = apply(s, { type: 'timeout' });
+    expect(s.phase).toBe('REVEAL');
+    expect([a, b]).toContain(s.lastCellar!.id);
     expect(s.log.some((e) => e.t === 'tieSpin')).toBe(true);
   });
 
-  it('banishing the last Bad Egg wins for the Faithful', () => {
-    let s = run(sweetBake(toPantry(started(6, 1, PLAIN))), { type: 'advance' }, { type: 'advance' });
-    s = banish(s, eggs(s)[0]!);
-    expect(s.phase).toBe('REVEAL');
-    s = apply(s, { type: 'advance' });
-    expect(s.phase).toBe('END');
-    expect(s.winner).toBe('faithful');
+  it('refuses ghosts', () => {
+    const s0 = started(8);
+    const victim = one(s0, 'guest');
+    const s = apply(apply(night(s0, { victim }), { type: 'advance' }), { type: 'advance' });
+    expect(() => apply(s, { type: 'vote', by: victim, target: living(s)[0]! })).toThrow(/ghost/);
   });
 });
 
-describe('night & recruitment', () => {
-  it('bad eggs cannot target each other and faithful cannot act', () => {
-    let s = run(sweetBake(toPantry(started(10))), { type: 'advance' }, { type: 'advance' });
-    s = apply(banish(s, faithful(s)[0]!), { type: 'advance' });
-    const [e1, e2] = eggs(s);
-    expect(() => apply(s, { type: 'nightChoice', by: e1!, choice: { kind: 'spoil', target: e2! } })).toThrow();
-    expect(() => apply(s, { type: 'nightChoice', by: faithful(s)[0]!, choice: { kind: 'spoil', target: e1! } })).toThrow(/sleep/);
-    expect(() => apply(s, { type: 'nightChoice', by: e1!, choice: { kind: 'recruit', target: faithful(s)[0]! } })).toThrow(/unavailable/);
-  });
-
-  it('after a Bad Egg is banished, recruitment can flip a Faithful', () => {
-    let s = run(sweetBake(toPantry(started(11))), { type: 'advance' }, { type: 'advance' });
-    const [gone, stays] = eggs(s);
-    s = apply(banish(s, gone!), { type: 'advance' });
-    expect(s.night!.recruitAvailable).toBe(true);
-    const target = faithful(s)[0]!;
-    s = apply(s, { type: 'nightChoice', by: stays!, choice: { kind: 'recruit', target } });
-    expect(s.phase).toBe('RECRUIT_OFFER');
-    // The TV and bystanders just see night.
-    expect(viewFor(s, 'host').phase).toBe('NIGHT');
-    expect(viewFor(s, target).recruitOffer).toBe(true);
-    s = apply(s, { type: 'recruitResponse', by: target, accept: true });
-    expect(s.players.find((p) => p.id === target)!.role).toBe('badEgg');
-    expect(s.phase).toBe('BREAKFAST');
-  });
-
-  it('refusing the recruitment ultimatum spoils you', () => {
-    let s = run(sweetBake(toPantry(started(11))), { type: 'advance' }, { type: 'advance' });
-    const [gone, stays] = eggs(s);
-    s = apply(banish(s, gone!), { type: 'advance' });
-    const target = faithful(s)[0]!;
-    s = run(s,
-      { type: 'nightChoice', by: stays!, choice: { kind: 'recruit', target } },
-      { type: 'recruitResponse', by: target, accept: false },
-    );
-    expect(s.players.find((p) => p.id === target)!.alive).toBe(false);
-  });
-});
-
-describe('final table', () => {
-  function toFinal(): GameState {
-    // 6 players, 1 egg; final table at 4. Banish one faithful, spoil one → 4 alive.
-    let s = run(sweetBake(toPantry(started(6, 7, PLAIN))), { type: 'advance' }, { type: 'advance' });
-    s = apply(banish(s, faithful(s)[0]!), { type: 'advance' });
-    s = apply(s, { type: 'nightChoice', by: eggs(s)[0]!, choice: { kind: 'spoil', target: faithful(s)[0]! } });
-    return apply(s, { type: 'advance' });
-  }
-
-  /** TABLE -> VOTE -> REVEAL -> whatever follows the reveal. */
-  const banishAtTable = (s: GameState, id: string) => apply(banish(apply(s, { type: 'advance' }), id), { type: 'advance' });
-
-  it('opens with a banishment, not a vote to end', () => {
-    const s = toFinal();
-    expect(alivePlayers(s)).toHaveLength(4);
-    expect(s.finalTable).toBe(true);
-    expect(s.phase).toBe('TABLE');
-  });
-
-  it('keeps the oven shut: nobody learns what a Final Table banishment was', () => {
-    let s = toFinal();
-    const out = faithful(s)[0]!;
-    const witness = faithful(s)[1]!;
-    s = banish(apply(s, { type: 'advance' }), out);
-    expect(s.phase).toBe('REVEAL');
-    for (const viewer of ['host', witness] as const) {
-      const v = viewFor(s, viewer);
-      expect(v.lastBanished).toEqual({ id: out });
-      expect(v.players.find((p) => p.id === out)).toMatchObject({ alive: false, sealed: true });
-      expect(v.players.find((p) => p.id === out)!.role).toBeUndefined();
-    }
-    // Bakers banished before the Final Table stay revealed.
-    const earlier = s.players.find((p) => p.eliminatedBy === 'banished' && !p.sealed)!;
-    expect(viewFor(s, 'host').players.find((p) => p.id === earlier.id)!.role).toBe('faithful');
-    // The banished baker still knows their own role.
-    expect(viewFor(s, out).lastBanished).toEqual({ id: out, role: 'faithful' });
-  });
-
-  it('does not end when the last Bad Egg is banished: the bakers must choose to serve', () => {
-    let s = toFinal();
-    s = banishAtTable(s, eggs(s)[0]!);
-    expect(s.phase).toBe('FINAL_VOTE');
-    expect(s.winner).toBeNull();
-    for (const p of alivePlayers(s)) s = apply(s, { type: 'finalVote', by: p.id, choice: 'end' });
-    expect(s.winner).toBe('faithful');
-    // Only the three still at the table share the pot.
-    expect(Object.keys(s.payouts).sort()).toEqual(alivePlayers(s).map((p) => p.id).sort());
-    expect(Object.values(s.payouts).every((d) => d === Math.floor(s.pot / 3))).toBe(true);
-    expect(viewFor(s, 'host').players.every((p) => p.role)).toBe(true);
-  });
-
-  it('unanimous end with an egg alive: Bad Eggs win and take the whole pot', () => {
-    let s = toFinal();
-    s = banishAtTable(s, faithful(s)[0]!);
-    for (const p of alivePlayers(s)) s = apply(s, { type: 'finalVote', by: p.id, choice: 'end' });
-    expect(s.winner).toBe('badEggs');
-    expect(s.payouts).toEqual({ [eggs(s)[0]!]: s.pot });
-  });
-
-  it('any "keep baking" vote goes to another banishment, and only the split is public', () => {
-    let s = toFinal();
-    s = banishAtTable(s, faithful(s)[0]!);
-    const round = s.round;
-    const [first, ...rest] = alivePlayers(s);
-    s = apply(s, { type: 'finalVote', by: first!.id, choice: 'continue' });
-    for (const p of rest) s = apply(s, { type: 'finalVote', by: p.id, choice: 'end' });
-    expect(s.phase).toBe('TABLE');
-    expect(s.round).toBe(round + 1);
-    const v = viewFor(s, 'host');
-    expect(v.finalTally).toEqual({ end: 2, continue: 1 });
-    expect(JSON.stringify(v)).not.toContain('"votes"');
-  });
-
-  it('ends on its own when two bakers are left', () => {
-    // Egg caught first: two more Faithful banishments leave two Faithful.
-    let s = toFinal();
-    s = banishAtTable(s, eggs(s)[0]!);
-    for (const p of alivePlayers(s)) s = apply(s, { type: 'finalVote', by: p.id, choice: 'continue' });
-    s = banishAtTable(s, faithful(s)[0]!);
-    expect(alivePlayers(s)).toHaveLength(2);
-    expect(s.winner).toBe('faithful');
-
-    // Egg never caught: the last two include the egg.
-    s = toFinal();
-    s = banishAtTable(s, faithful(s)[0]!);
-    for (const p of alivePlayers(s)) s = apply(s, { type: 'finalVote', by: p.id, choice: 'continue' });
-    s = banishAtTable(s, faithful(s)[0]!);
-    expect(s.winner).toBe('badEggs');
-  });
-});
-
-describe('sleepy start', () => {
-  it('skips the first night only', () => {
-    let s = run(sweetBake(toPantry(started(6, 5))), { type: 'advance' }, { type: 'advance' });
-    expect(s.config!.quietFirstNight).toBe(true);
-    s = apply(banish(s, faithful(s)[0]!), { type: 'advance' });
-    expect(s.phase).toBe('BREAKFAST');
-    expect(s.round).toBe(2);
-    expect(alivePlayers(s)).toHaveLength(5);
-    expect(viewFor(s, 'host').lastNight).toEqual({ spoiled: [] });
-    // Round two ends with a real night.
-    s = run(sweetBake(apply(s, { type: 'advance' })), { type: 'advance' }, { type: 'advance' });
-    s = apply(banish(s, eggs(s)[0]!), { type: 'advance' });
+describe('winning', () => {
+  it('goes to the Guests once every Killer is in the cellar', () => {
+    let s = night(started(8));
+    const [a, b] = killers(s);
+    s = apply(lockUp(s, a!), { type: 'advance' });
     expect(s.phase).toBe('NIGHT');
+    s = night(s);
+    s = apply(lockUp(s, b!), { type: 'advance' });
+    expect(s).toMatchObject({ phase: 'END', winner: 'guests' });
   });
-});
 
-describe('kitchen table', () => {
-  it('lets bakers point their whisk in public, and clears it for the next table', () => {
-    let s = run(sweetBake(toPantry(started(6, 7, PLAIN))), { type: 'advance' });
-    expect(s.phase).toBe('TABLE');
-    const [a, b] = alivePlayers(s).map((p) => p.id);
-    s = run(s, { type: 'point', by: a!, target: b! }, { type: 'point', by: b!, target: a! }, { type: 'point', by: b!, target: null });
-    expect(viewFor(s, 'host').points).toEqual({ [a!]: b });
-    expect(() => apply(s, { type: 'point', by: a!, target: a! })).toThrow(GameError);
+  it('goes to the Killers once they are no longer outnumbered, after the room has seen the body', () => {
+    let s = started(7);
+    const guests = s.players.filter((p) => !isKillerRole(p.role)).map((p) => p.id);
+    s = night(s, { victim: guests[0]! });
+    s = apply(lockUp(s, guests[1]!), { type: 'advance' });
+    expect(s.phase).toBe('NIGHT');
+    // Two Killers and three Guests go to bed; two of each wake up.
+    s = night(s, { victim: guests[2]! });
+    expect(s.phase).toBe('MORNING');
+    expect(s.winner).toBeNull();
     s = apply(s, { type: 'advance' });
-    expect(() => apply(s, { type: 'point', by: a!, target: b! })).toThrow(GameError);
-  });
-});
-
-describe('views keep secrets', () => {
-  it('the TV and faithful never see living roles; eggs see each other', () => {
-    const s = toPantry(started(10));
-    const host = viewFor(s, 'host');
-    expect(host.players.every((p) => p.role === undefined)).toBe(true);
-    const f = faithful(s)[0]!;
-    const fv = viewFor(s, f);
-    expect(fv.players.filter((p) => p.role).map((p) => p.id)).toEqual([f]);
-    const [e1, e2] = eggs(s);
-    const ev = viewFor(s, e1!);
-    expect(ev.players.filter((p) => p.role === 'badEgg').map((p) => p.id).sort()).toEqual([e1, e2].sort());
+    expect(s).toMatchObject({ phase: 'END', winner: 'killers' });
+    expect(() => apply(s, { type: 'advance' })).toThrow(/over/);
   });
 
-  it('salt submissions are never exposed, only the count', () => {
-    let s = toPantry(started(8));
-    const egg = eggs(s)[0]!;
-    const crew = [egg, ...faithful(s).slice(0, 2)];
-    s = apply(s, { type: 'nominateCrew', by: s.pantry!.headBaker, crew });
-    s = apply(s, { type: 'addIngredient', by: egg, ingredient: 'salt' });
-    const json = JSON.stringify(viewFor(s, crew[1]!));
-    expect(json).not.toContain('salt');
-  });
-
-  it('defaultConfig is sane for every size', () => {
-    for (let n = 6; n <= 16; n++) {
-      const c = defaultConfig(n);
-      expect(c.badEggs).toBeGreaterThan(0);
-      expect(c.finalTableAt).toBeLessThan(n);
+  it('always finishes, whatever the seats do', () => {
+    for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
+      let s = apply(lobby(n, n * 31), { type: 'start' });
+      for (let i = 0; i < 200 && s.phase !== 'END'; i++) s = apply(s, { type: 'timeout' });
+      expect(s.phase).toBe('END');
     }
   });
 });
 
-describe('double batch', () => {
-  /** 7 players with the power on, at the first night with a Faithful already banished. */
-  function firstNight(): GameState {
-    let s = run(sweetBake(toPantry(started(7, 3, { ...PLAIN, doubleBatch: true }))), { type: 'advance' }, { type: 'advance' });
-    return apply(banish(s, faithful(s)[0]!), { type: 'advance' });
-  }
-
-  it('spoils two bakers in one night, once per game', () => {
-    let s = firstNight();
-    expect(s.night!.doubleBatchAvailable).toBe(true);
-    const [a, b] = faithful(s);
-    s = apply(s, { type: 'nightChoice', by: eggs(s)[0]!, choice: { kind: 'doubleSpoil', targets: [b!, a!] } });
-    expect(s.phase).toBe('BREAKFAST');
-    expect(s.lastNight!.spoiled.sort()).toEqual([a, b].sort());
-    expect(alivePlayers(s)).toHaveLength(4);
-    expect(s.doubleBatchUsed).toBe(true);
+describe('what each seat can see', () => {
+  it('shows a living Guest no role but their own', () => {
+    const s = started(9);
+    const guest = one(s, 'guest');
+    const view = viewFor(s, guest);
+    expect(view.me).toEqual({ id: guest, role: 'guest', alive: true });
+    expect(view.players.filter((p) => p.role).map((p) => p.id)).toEqual([guest]);
+    expect(viewFor(s, 'host').players.some((p) => p.role)).toBe(false);
   });
 
-  it('a Golden Whisk still saves one of the two', () => {
-    let s = sweetBake(toPantry(started(7, 3, { ...PLAIN, doubleBatch: true })));
-    const [safe, other, out] = faithful(s);
-    s = run(s, { type: 'claimShield', by: safe! }, { type: 'advance' }, { type: 'advance' });
-    s = apply(banish(s, out!), { type: 'advance' });
-    s = apply(s, { type: 'nightChoice', by: eggs(s)[0]!, choice: { kind: 'doubleSpoil', targets: [safe!, other!] } });
-    expect(s.lastNight).toEqual({ spoiled: [other], shieldSaved: [safe], recruited: false });
-    // The room only hears who was spoiled, not that a shield was hit.
-    expect(viewFor(s, 'host').lastNight).toEqual({ spoiled: [other] });
-    expect(viewFor(s, eggs(s)[0]!).lastNight!.shieldSaved).toEqual([safe]);
+  it('shows Killers each other, Mastermind included', () => {
+    const s = started(12, 5, { killers: 3, mastermind: true });
+    const view = viewFor(s, one(s, 'killer'));
+    expect(view.players.filter((p) => p.role).map((p) => p.role).sort()).toEqual(['killer', 'killer', 'mastermind']);
   });
 
-  it('is rejected when off, when too few bakers remain, or with bad targets', () => {
-    let off = run(sweetBake(toPantry(started(7, 3, PLAIN))), { type: 'advance' }, { type: 'advance' });
-    off = apply(banish(off, faithful(off)[0]!), { type: 'advance' });
-    const [a, b] = faithful(off);
-    expect(() => apply(off, { type: 'nightChoice', by: eggs(off)[0]!, choice: { kind: 'doubleSpoil', targets: [a!, b!] } })).toThrow(/unavailable/);
-
-    const s = firstNight();
-    const egg = eggs(s)[0]!;
-    const f = faithful(s)[0]!;
-    expect(() => apply(s, { type: 'nightChoice', by: egg, choice: { kind: 'doubleSpoil', targets: [f, f] } })).toThrow(/different/);
-    expect(() => apply(s, { type: 'nightChoice', by: egg, choice: { kind: 'doubleSpoil', targets: [f, egg] } })).toThrow(/each other/);
-
-    // 6 players: only 5 are alive on night one, below the 6-baker minimum.
-    let small = run(sweetBake(toPantry(started(6, 3, { ...PLAIN, doubleBatch: true }))), { type: 'advance' }, { type: 'advance' });
-    small = apply(banish(small, faithful(small)[0]!), { type: 'advance' });
-    expect(small.night!.doubleBatchAvailable).toBe(false);
+  it('shows a ghost everything, and everyone everything at the end', () => {
+    const s0 = started(8);
+    const victim = one(s0, 'guest');
+    const s = night(s0, { victim });
+    expect(viewFor(s, victim).players.every((p) => p.role)).toBe(true);
+    expect(viewFor(s, living(s).find((id) => s.players.find((p) => p.id === id)!.role === 'guest')!).players.filter((p) => p.role)).toHaveLength(2);
+    let end = s;
+    for (let i = 0; i < 100 && end.phase !== 'END'; i++) end = apply(end, { type: 'timeout' });
+    expect(viewFor(end, 'host').players.every((p) => p.role)).toBe(true);
   });
-});
 
-describe('lobby', () => {
-  it('lets a baker leave before the game starts, but not after', () => {
-    let s = apply(lobby(7), { type: 'leave', id: 'p3' });
-    expect(s.players.map((p) => p.id)).not.toContain('p3');
-    s = apply(s, { type: 'start' });
-    expect(() => apply(s, { type: 'leave', id: 'p0' })).toThrow(GameError);
+  it('keeps the guest being locked up in the dark until the reveal is over', () => {
+    const s0 = started(8);
+    const accused = one(s0, 'guest');
+    const reveal = lockUp(night(s0, { victim: ids(s0, 'guest')[1]! }), accused);
+    expect(reveal.phase).toBe('REVEAL');
+    // Their phone must not list every role while the TV is still reading out ballots.
+    const stairs = viewFor(reveal, accused);
+    expect(stairs.me).toMatchObject({ alive: false });
+    expect(stairs.players.filter((p) => p.role && p.alive).map((p) => p.id)).toEqual([]);
+    const after = apply(reveal, { type: 'advance' });
+    expect(after.phase).toBe('NIGHT');
+    expect(viewFor(after, accused).players.every((p) => p.role)).toBe(true);
+  });
+
+  it('makes the dealt roles public knowledge', () => {
+    expect(viewFor(started(8), 'host').rules).toEqual(PLAIN);
+    expect(viewFor(lobby(6), 'host').rules).toBeNull();
   });
 });

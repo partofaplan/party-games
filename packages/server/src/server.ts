@@ -7,6 +7,7 @@ import { Server, type Socket } from 'socket.io';
 import { GameError } from '../../engine/src/index.js';
 import type { Ack, ClientToServerEvents, ServerToClientEvents } from './protocol.js';
 import { DEFAULT_TIMERS, Room, RoomError, type TimedPhase } from './room.js';
+import { fileRecorder } from './recorder.js';
 import { randomCode } from './roomCodes.js';
 import { cleanCode, parseClientAction } from './validate.js';
 
@@ -15,13 +16,17 @@ export interface ServerOptions {
   port?: number;
   /** Override phase lengths, e.g. tiny values in tests. */
   timers?: Partial<Record<TimedPhase, number>>;
-  /** Where phones reach the game, e.g. https://bake.example.com. Defaults to the TV's own address. */
+  /** Where phones reach the game, e.g. https://manor.example.com. Defaults to the TV's own address. */
   publicUrl?: string;
   /** Built client to serve (packages/client/dist). Skipped if the folder doesn't exist. */
   clientDir?: string;
   /** A room with nobody connected is deleted after this long (ms). */
   roomIdleMs?: number;
   maxRooms?: number;
+  /** Folder for gameplay recordings (one file per room). Omit to record nothing. */
+  recordingsDir?: string;
+  /** Multiplies every practice-bot pause; tests use a tiny number. */
+  botSpeed?: number;
 }
 
 interface SocketData {
@@ -67,7 +72,7 @@ export async function startServer(opts: ServerOptions = {}) {
     if (req.url === '/healthz') return void res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     if (serveClient) return serveClient(req, res, () => void res.writeHead(404).end());
     res.writeHead(200, { 'content-type': 'text/plain' });
-    res.end('Great Bake Betrayal game server. Run `npm run dev` and open the address it prints.');
+    res.end('Murder at Mothwick Manor game server. Run `npm run dev` and open the address it prints.');
   });
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>(http, {
@@ -120,11 +125,14 @@ export async function startServer(opts: ServerOptions = {}) {
   io.on('connection', (socket: GameSocket) => {
     socket.on('room:create', (cb) =>
       respond(cb, () => {
-        if (rooms.size >= maxRooms) throw new RoomError('The bakery is full right now. Try again soon');
+        if (rooms.size >= maxRooms) throw new RoomError('Every manor is full right now. Try again soon');
         let code = randomCode();
         while (rooms.has(code)) code = randomCode();
         const base = opts.publicUrl ?? joinBase(socket.handshake.headers.origin, (http.address() as AddressInfo).port);
-        const room = new Room(code, `${base}/?room=${code}`, timers);
+        const room = new Room(code, `${base}/?room=${code}`, timers, {
+          ...(opts.recordingsDir ? { recorder: fileRecorder(opts.recordingsDir, code) } : {}),
+          ...(opts.botSpeed !== undefined ? { botSpeed: opts.botSpeed } : {}),
+        });
         rooms.set(code, room);
         leaveRoom(socket);
         socket.data.room = room;

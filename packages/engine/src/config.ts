@@ -1,61 +1,52 @@
-/** Balance knobs. Tune these with `npm run sim`; see docs/DESIGN.md §2 and §6. */
+/** Balance knobs. Tune these with `npm run sweep`, check with `npm run sim`; see docs/DESIGN.md. */
 export interface GameConfig {
-  badEggs: number;
-  /** Final Table begins once this many (or fewer) players remain. */
-  finalTableAt: number;
-  /** Whether Bad Eggs may recruit once after losing a member. */
-  recruitment: boolean;
+  /** How many Killers are dealt, the Mastermind included. */
+  killers: number;
+  /** One Guest is the Inspector, who learns each night whether one player is a Killer. */
+  inspector: boolean;
+  /** One Guest is the Doctor, who keeps one player alive each night. */
+  doctor: boolean;
+  /** One Killer is the Mastermind, who looks innocent to the Inspector. */
+  mastermind: boolean;
   /**
-   * Double Batch: once per game, Bad Eggs may spoil two bakers in one night, as long as at
-   * least DOUBLE_BATCH_MIN_ALIVE bakers are in the kitchen (so it can't end the game outright).
+   * How the evening opens. 'murder': the first night is like any other. 'quiet': nobody is
+   * murdered on the first night, but the Inspector still gets a look. 'day': there is no first
+   * night at all; the game opens in the parlour with nothing to go on.
    */
-  doubleBatch: boolean;
-  /**
-   * Sleepy Start: nobody is spoiled on the first night. Gives the Faithful a second vote
-   * before the kitchen starts shrinking, which is what makes two Bad Eggs fair in a tiny game.
-   */
-  quietFirstNight: boolean;
-  /** Added to the base Pantry crew size. A bigger crew blurs who salted the bake (helps Bad Eggs). */
-  crewBonus: number;
-  pantryReward: number;
-  shieldCost: number;
+  opening: 'murder' | 'quiet' | 'day';
+  /** Whether the Doctor may be their own patient. */
+  doctorSelf: boolean;
 }
 
 export const MIN_PLAYERS = 6;
 export const MAX_PLAYERS = 16;
-export const DOUBLE_BATCH_MIN_ALIVE = 6;
 
-type Balance = Pick<GameConfig, 'badEggs' | 'finalTableAt'> & Partial<Pick<GameConfig, 'recruitment' | 'doubleBatch' | 'quietFirstNight'>>;
+type Balance = Pick<GameConfig, 'killers'> & Partial<GameConfig>;
 
 /**
- * Tuned with `npm run sweep` and checked with `npm run sim` (DEFAULT_BOTS, 4000 games each);
- * the Faithful win rate is in the comment. Each regular round removes two bakers, so only
- * every other headcount is ever reached: a Final Table "at 5" in an 8-player game starts at 4.
- * Double Batch is not used by default: it stays available as an optional twist.
+ * Tuned with `npm run sweep` and checked with `npm run sim` (DEFAULT_BOTS, 8000 games each).
+ * Every table has an Inspector, a Doctor and at least two Killers, so the game people learn
+ * at six seats is the game they play at sixteen; the opening and the Mastermind do the
+ * fine tuning. docs/DESIGN.md has the win rates.
  */
 const BALANCE: Record<number, Balance> = {
-  // One Bad Egg is hopeless in a tiny kitchen (64-76% Faithful) and two would win by round
-  // two (32%), so there are two eggs and the Faithful get a Sleepy Start.
-  6: { badEggs: 2, finalTableAt: 4, quietFirstNight: true },
-  7: { badEggs: 2, finalTableAt: 5 },
-  8: { badEggs: 2, finalTableAt: 6, recruitment: true },
-  9: { badEggs: 2, finalTableAt: 4 },
-  10: { badEggs: 2, finalTableAt: 6, recruitment: true },
-  11: { badEggs: 2, finalTableAt: 6, recruitment: true },
-  12: { badEggs: 3, finalTableAt: 6 },
-  13: { badEggs: 3, finalTableAt: 5 },
-  14: { badEggs: 2, finalTableAt: 5, recruitment: true },
-  15: { badEggs: 2, finalTableAt: 5, recruitment: true },
-  16: { badEggs: 4, finalTableAt: 6 },
+  // Two Killers of six would win outright after one bad vote and one murder, so the first
+  // night is quiet.
+  6: { killers: 2, opening: 'quiet' },
+  7: { killers: 2, opening: 'day' },
+  8: { killers: 2 },
+  9: { killers: 2 },
+  // Two plain Killers are too few here and three too many: the Mastermind is the half step.
+  10: { killers: 2, mastermind: true, opening: 'quiet' },
+  11: { killers: 3, opening: 'quiet' },
+  12: { killers: 3, opening: 'quiet' },
+  13: { killers: 3, opening: 'quiet' },
+  14: { killers: 3 },
+  15: { killers: 3 },
+  16: { killers: 3, mastermind: true },
 };
 
 export function defaultConfig(playerCount: number): GameConfig {
   const n = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, playerCount));
-  return { pantryReward: 1000, shieldCost: 500, crewBonus: 0, recruitment: false, doubleBatch: false, quietFirstNight: false, ...BALANCE[n]! };
-}
-
-/** Pantry Run crew size scales with how many bakers are still in the kitchen. */
-export function crewSize(aliveCount: number, config?: Pick<GameConfig, 'crewBonus'> | null): number {
-  const base = aliveCount <= 6 ? 2 : aliveCount <= 10 ? 3 : 4;
-  return Math.max(2, Math.min(aliveCount - 1, base + (config?.crewBonus ?? 0)));
+  return { inspector: true, doctor: true, mastermind: false, opening: 'murder', doctorSelf: true, ...BALANCE[n]! };
 }

@@ -1,129 +1,135 @@
-# THE GREAT BAKE BETRAYAL 🍰🥚 — Game Design & Build Plan
+# MURDER AT MOTHWICK MANOR 🕯️🔪 — Game Design
 
 ## Context
-The `party-games` repo is empty. The goal is an original party game in the style of Jackbox: the TV is the board and phones are the controllers. It takes the social-deduction tension of *The Traitors* (hidden traitors, round tables, banishments, murders at night, a shared prize pot, and a final standoff) and puts it in a bright, silly competition-bakery theme. Decisions so far: **bakery-sabotage concept**, **6–16 players**, and an **optional AI host** with prewritten fallback content.
+An original party game in the style of Jackbox: the TV is the board and phones are the controllers. It is a hidden-role game in the tradition of the folk parlour games Mafia and Werewolf, set in a spooky manor and played for laughs. 6–16 players, about 10–30 minutes.
+
+**History.** The first version ("The Great Bake Betrayal", then this manor theme) was modelled on TV traitor shows: a shared prize, co-op searches the Killers could sabotage, a buyable shield, a recruitment twist and an endgame vote on whether to stop. Playtesting showed that was too much machinery for a party: people spent the evening reading their phones and working out the rules, not talking to each other. The game was rebuilt around the one part that worked, the argument. There is no prize and no mini-game any more; the phones only carry what has to be secret.
 
 ---
 
 ## 1. Core Pitch
-Everyone is a contestant in a chaotic baking competition. Together the bakers earn **Dough** (the prize pot) by winning silly co-op baking challenges. A few players are secretly **Bad Eggs** 🥚. They wreck bakes in ways they can deny, and at night they **Spoil** one baker, which knocks that baker out of the competition. Each round ends with the **Kitchen Table**, where everyone accuses, defends, and votes to banish one player.
-- **Faithful Bakers** win if the game ends with no Bad Eggs left. The Faithful **still at the table** split the pot.
-- **Bad Eggs** win if any Bad Egg survives to the end. The surviving Bad Eggs take the whole pot.
+Lord Mothwick is dead and the doors are locked. Most of the players are innocent **Guests**. A few are secretly **Killers** 🔪, who know each other. Every night the Killers murder one guest. Every day the survivors talk it over, out loud, and vote one guest into the cellar.
+- **Guests** win when every Killer is in the cellar.
+- **Killers** win as soon as they are no longer outnumbered (as many Killers as everyone else).
 
-## 2. Roles & Balance Table
-Tuned by simulation (`npm run sweep`). The source of truth is `BALANCE` in `packages/engine/src/config.ts`.
+## 2. Roles
+| Role | Side | What they do |
+|---|---|---|
+| **Guest** | Guests | No power. Wits and a vote |
+| **Inspector** 🔎 | Guests | Each night, looks into one player and learns in the morning whether they are a Killer |
+| **Doctor** 🩺 | Guests | Each night, watches over one player, who cannot be murdered that night. Not the same player two nights running; may pick themselves |
+| **Killer** 🔪 | Killers | Each night the Killers pick one victim between them (majority, then a coin toss) |
+| **Mastermind** 🎩 | Killers | A Killer the Inspector's inquiries cannot expose: they read as "not a Killer" |
 
-| Players | Bad Eggs | Final Table at | Extras | Sim Faithful win |
-|---|---|---|---|---|
-| 6 | 2 | 4 | Sleepy Start | 48% |
-| 7 | 2 | 5 | – | 49% |
-| 8 | 2 | 6 | Recruitment | 50% |
-| 9 | 2 | 4 | – | 53% |
-| 10 | 2 | 6 | Recruitment | 52% |
-| 11 | 2 | 6 | Recruitment | 47% |
-| 12 | 3 | 6 | – | 52% |
-| 13 | 3 | 5 | – | 52% |
-| 14 | 2 | 5 | Recruitment | 49% |
-| 15 | 2 | 5 | Recruitment | 54% |
-| 16 | 4 | 6 | – | 47% |
+Every table has one Inspector, one Doctor and at least two Killers, so the game people learn at six seats is the game they play at sixteen. Which roles are in play is public (the TV lists them when roles are dealt); who holds them is not. Nothing in the app ever confirms a claim: an Inspector who wants to be believed has to say so and be convincing, and a Killer is free to say the same thing.
 
-Win rates are from `npm run sim -- --games 4000` with the default bots. They are a model, not a measurement: the bots are simple, and the numbers should be re-checked against real playtests.
+## 3. Round Loop
+1. **🌙 Night** (45s, ends early when everyone is done). *Every* living player picks one other player on their phone, and the screens look alike at a glance (up close, a Killer's shows their partners greyed out): a Killer picks the victim, the Inspector a suspect, the Doctor a patient, and a plain Guest notes a private hunch that does nothing. Nobody can tell who has a night job by watching thumbs, and the TV only shows "7 of 9 guests are ready".
+2. **☀️ Morning**. The TV announces who was murdered, how (absurdly), and what they were. If the Doctor got there first: "the Killers struck, but their victim survived". The Inspector's answer, the Doctor's save and the Killers' failed attack appear only on those players' hold-to-reveal cards.
+3. **🗣️ The Parlour** (3 minutes; the TV or the first guest can call the vote early). Talk. Accuse, defend, bluff, claim a role. Phones stay down: the TV shows the guests around the table and the clock, and nothing is tapped until the vote.
+4. **🗳️ The vote** (45s). Secret ballots, then every ballot is read out on the TV. A tie means a 20-second re-vote between the tied players; a second tie and the cellar door picks one of them at random.
+5. **🚪 The cellar**. The door opens on what they really were. Then night falls again.
 
-Findings from simulation:
-- Each regular round removes two bakers, so only every other headcount is ever reached. A Final Table threshold of 4 or 5 often plays identically.
-- Recruitment is a big swing toward the Bad Eggs (about -10 to -15 points for the Faithful).
-- **The Final Table now has real tension.** Before, banished roles were always revealed, so the Faithful could work out whether a Bad Egg was left and "Serve the Cake" was never a real decision; the old bots served anyway, which flattered the Bad Eggs in small games. Now the ovens stay shut at the Final Table (see section 3), and the bots serve only when they believe every egg is gone. With the tuned table, 17–44% of 7+ player games end on a served cake (none at 9, where the Final Table is one last banishment), and 9–25% of games end with a Bad Egg baked inside.
-- Bots turn suspicion into belief with a `conviction` setting. At the default (0.3) their beliefs are well calibrated: when they are 70% sure the eggs are gone, they are right about 66% of the time. Overconfident bots (0.45) shift every player count by at most 3 points toward the Bad Eggs; 11 players drops to 44%.
-- **Small games needed a different fix.** With sensible Final Table play, one Bad Egg is hopeless at 6–7 players (64–76% Faithful), and two win by round two at 6 (32%). So 6 players get two Bad Eggs plus a **Sleepy Start**: nobody is spoiled on the first night, which gives the Faithful a second vote before the kitchen shrinks. 7 players get two Bad Eggs and a five-seat Final Table.
-- **Double Batch is no longer on by default.** It was added to prop up the lone Bad Egg at 7 players; two Bad Eggs do that job better now. It stays in the engine as an optional twist (`doubleBatch` in the config). In the sweep it sometimes *helped* the Faithful, because the bots use it the first night it is offered whether or not that is wise.
-- 6-player games are short (about 2.6 rounds), and never reach a "Serve the Cake" vote: their Final Table is a single shut-oven banishment.
+**Ghosts.** A murdered or locked-up player is out, but their phone now shows every role, so they can enjoy watching the living get it wrong. They may not act or hint.
 
-- At game start, Bad Eggs see each other on their phones and share a private "Coop" chat for planning at night.
-- **Recruitment** (like the show): the first time a Bad Egg is banished, the remaining Bad Eggs may offer one Faithful a secret deal. The Faithful can accept (and switch sides) or refuse. A refusal is also a **Spoil**, so the deal is an ultimatum. Recruitment happens once per game at most.
+**Openings.** The first night is one of three kinds, set per table size (section 4): a normal night; a *quiet* night, where nobody is murdered but the Inspector still gets a look; or no first night at all, with the game opening in the parlour.
 
-## 3. Round Loop (~4–5 min per round, 5–7 rounds, 25–40 min per game)
-1. **☀️ Breakfast Reveal**: The TV dramatically shows who was Spoiled overnight, with absurd causes of death ("found face-down in the custard").
-2. **🧁 Bake Challenge**: A co-op mini-game. Success adds Dough to the pot. Every challenge gives Bad Eggs a way to sabotage that they can deny.
-3. **🥖 Golden Whisk**: Some challenges offer a shield. A player can take it, which protects them from Spoiling tonight, but taking it costs the pot Dough. This trades personal safety against the team.
-4. **🍽️ Kitchen Table**: A timed discussion (90s). On their phones, players can "point the whisk" at a suspect, and the TV shows a live **Suspicion Web**. Each player gets one 15s "defend yourself" spotlight on request.
-5. **🗳️ Banishment Vote**: Votes are secret, then revealed one at a time on the TV for drama. The banished player's oven opens on screen: a golden loaf 🍞 means Faithful, and a cracked green egg 🥚💚 means Bad Egg.
-6. **🌙 Night**: Bad Eggs choose one baker to Spoil, or a recruitment if it's available. Faithful phones show a "sleeping" screen with a fake-busy tap mini-game, so no one can tell who is plotting just by watching hands.
+## 4. Balance Table
+Tuned by simulation (`npm run sweep`, checked with `npm run sim`, 8,000 games per size). The source of truth is `BALANCE` in `packages/engine/src/config.ts`. Target: Guests win 45–55% of games.
 
-**The Final Table**: When the remaining count hits the threshold, bakes and nights stop. Everyone knows a Bad Egg is still in the room (the game would be over otherwise), so it opens with a banishment. From here **the ovens stay shut**: nobody learns whether a banished baker was Faithful or a Bad Egg until the game ends. After each banishment comes a secret vote: **"Serve the Cake"** (end the game) or **"Keep Baking"** (banish again). Serving takes everyone; only the split of the vote is shown, never who voted which way. The game also ends when two bakers are left, or at once if the Bad Eggs match the Faithful in number. Endings are Traitors-style: if any Bad Egg is left, the Bad Eggs steal the pot.
+| Players | Killers | Opening | Sim: Guests win | Bot games: Guests win (of 120) | Typical rounds |
+|---|---|---|---|---|---|
+| 6 | 2 | Quiet first night | 46% | 49% | 2.3 |
+| 7 | 2 | No first night | 48% | 45% | 2.7 |
+| 8 | 2 | Normal | 49% | 57% | 2.7 |
+| 9 | 2 | Normal | 47% | 51% | 3.2 |
+| 10 | 2, one a Mastermind | Quiet first night | 49% | 51% | 4.1 |
+| 11 | 3 | Quiet first night | 48% | 45% | 4.6 |
+| 12 | 3 | Quiet first night | 50% | 52% | 5.0 |
+| 13 | 3 | Quiet first night | 53% | 47% | 5.4 |
+| 14 | 3 | Normal | 49% | 50% | 5.4 |
+| 15 | 3 | Normal | 49% | 52% | 5.9 |
+| 16 | 3, one a Mastermind | Normal | 50% | 51% | 6.4 |
 
-Only winners still at the table share the pot. That is what makes "Keep Baking" a gamble for a Faithful who thinks the eggs are gone: the next baker banished might be them.
+Every size also has one Inspector and one Doctor. "Bot games" are full games played through the real server by practice bots (section 12); with 120 games a size, each figure is good to about ±9 points.
 
-## 4. Bake Challenges (pick 3–4 per game; each has hard info plus funny output)
-| Challenge | How it works | How Bad Eggs sabotage | What deduction it gives |
-|---|---|---|---|
-| **Pantry Run** *(core, every game)* | The group nominates a crew of 3–4. Each crew member secretly adds 🍬 Sugar or 🧂 Salt to the bowl | Add Salt. Any Salt ruins the bake | The TV reveals **how many** Salts, but not who added them. This is solid evidence |
-| **Recipe Relay** | Players take turns writing one word each to build a cake recipe toward a secret theme only Faithfuls know | Bad Eggs only get a vague hint, so they must bluff along. Odd words stand out | The group reads the recipe and spots the odd words |
-| **Frosting Frenzy** | Players draw an exquisite-corpse cake, one slice each, toward a customer's order | Each Bad Egg secretly gets a "sneak-in" item, like a tiny skeleton or a sock | Viewers vote on whether the cake matches the order and argue about who drew the sock |
-| **Taste Test** | Players estimate an answer (e.g. "how many sprinkles in this jar?"). The pot pays based on how close the group average is | Skew the average | Everyone's guesses are revealed afterward, and outliers look suspicious but can always claim "I'm just bad at guessing" |
-| **Customer Complaints** | The AI or a prewritten deck creates a ridiculous customer. Players write responses, and the group votes on the best | One Bad Egg vote is secretly worth -1 | Results look slightly off, which adds paranoia |
+**Knobs** (`GameConfig`): number of Killers; whether there is an Inspector, a Doctor, a Mastermind; the opening (`murder`, `quiet`, `day`); whether the Doctor may be their own patient. The Killer count is the coarse control (one more Killer costs the Guests 15–25 points). The opening and the Mastermind are the fine ones: a quiet first night is worth about +5 to +15 for the Guests, more at small tables; no first night sits between quiet and normal; the Mastermind costs the Guests about 5–15, more at small tables.
 
-Pantry Run keeps the game grounded in real evidence. The creative challenges supply the comedy, and their deduction clues are weaker on purpose.
+**What the simulator found**
+- **Two Killers of six would win outright** after one bad vote and one murder (Guests 35%), so six seats get a quiet first night. One Killer was the alternative and is no fun: nobody to conspire with, and Guests win 70%.
+- **Seven and ten sit between settings.** At seven, a normal opening gives the Guests 34% and a quiet one 58%; skipping the first night lands at 48%. At ten, two plain Killers give 56% and three give 35–41%; two Killers with a Mastermind and a quiet first night give 49%.
+- **The Inspector is strong early and dies young.** An Inspector who names a Killer is usually believed and usually murdered the next night (in half to three quarters of games, rising with table size). The Doctor's main job turns out to be keeping a known Inspector alive for one more look.
+- **Self-guarding barely matters** (within a point or two), so the Doctor is allowed to, which is simpler to explain.
+- **A bug worth remembering:** the first version of the simulator let the Inspector's private knowledge leak into "the room's opinion" before they said a word, which overrated the Guests by 3–8 points. Bot games through the real server (below) showed the gap, and the table was re-tuned.
 
-## 5. Keeping Eliminated Players Engaged: "Crumbs" 👻🍪
-Spoiled or banished players become **Crumbs**, little ghost cookies on the TV. They can:
-- Throw emoji reactions that float across the TV
-- Cast a **Crumb Vote** each round for "Most Suspicious", shown as a hint with no extra knowledge behind it (Crumbs are never told roles)
-- Keep playing creative challenges to add bonus Dough, at half value
+**How the simulated players think** (`DEFAULT_BOTS` in `packages/sim/src/sim.ts`). Each day's talk gives every Guest a noisy read of every other player; most of the noise is shared by the whole room (a confident liar fools everyone), and Killers come across as only slightly shiftier (`tell` 0.3 against noise of 1). Guests vote on a blend of their own read and the room's. An Inspector who has found a living Killer says so 85% of days; the room mostly believes it, unless the accused answers with a claim of their own (30%), which splits the room until the cellar door shows which of the two was lying. A helper about to be voted out reveals themselves half the time; a Killer in the same spot bluffs a fifth of the time. Killers vote with the room, and at night go for a guest who has claimed a role (85%) or else for whoever seems most onto them. These numbers are guesses about people. They matter less than how the win rate *moves* when a knob changes, and they should be revisited after real playtests.
 
-## 6. Balance Strategy
-- **Information budget**: every round produces at least one hard clue (a Pantry Salt count, a vote pattern, or a shield claim) so Faithfuls can actually deduce something.
-- **Tempo**: each round removes 2 players (one banished, one Spoiled), and the Final Table threshold adapts to player count. Shields slow the Bad Eggs; recruitment slows the Faithfuls.
-- **Pot tension**: the Golden Whisk costs Dough, so self-preservation hurts the team. This creates suspicion ("why did *you* want the shield?").
-- **Sabotage cost**: Bad Eggs must not always sabotage. A sabotage that gets caught is a tell. The pot only matters to whoever wins, which nudges Bad Eggs toward subtle sabotage.
-- **Tune with numbers**: build a **Monte Carlo simulator** of the engine with simple bot heuristics. Tune the table in section 2 until Faithful and Bad Egg win rates sit at **45–55%** for every player count. Re-check after real playtests using per-game telemetry: win side, round count, and how often a Bad Egg was banished in round 1.
-- **Host tie-breaks**: a tied banishment vote leads to a 20s re-vote between only the tied players. If it ties again, a random "the oven decides" spin picks one.
+## 5. Why it should work at a party
+- **One thing to learn.** Night: tap a name. Day: talk, then tap a name. The how-to-play intro is six short slides and can be skipped.
+- **Phones down during the day.** The only daytime phone action is one ballot. An earlier build let guests point the finger on their phones during the discussion, with arrows on the TV; it was cut, because the argument happens out loud and the vote is the part people care about.
+- **Everyone is busy at night**, so there is no "eyes closed" ritual and no moderator; the TV is the moderator.
+- **Information every morning**: a body with a role, last night's ballots, and whatever the Inspector chooses to say.
+- **Short games.** A six-seat game is two or three rounds; sixteen seats is six or seven. Being murdered early is softened by ghost sight and by the next game starting soon.
 
-## 7. Funny & Quirky Layer
-- **Host**: *Chef Crème Brûlée*, a dramatic, easily wounded croissant with a French accent written into the text, plus voice-line SFX.
-- **Avatars**: each player picks a pastry body and **draws its face** on their phone.
-- **Absurd flavor**: Spoil causes of death, banishment speeches, "customer" orders, and end-of-game awards ("Most Unhinged Recipe Word", "Shadiest Vote", "Gullible Gâteau").
-- **The reveal**: an oven opening with a drumroll, with confetti sprinkles for Bad Egg catches and a sad trombone for Faithful mistakes.
+## 6. Funny & Quirky Layer
+- **Host**: *Graves, the butler*, who narrates the evening with the weary calm of a man who has mopped up after worse.
+- **Characters**: in the lobby each player picks a character from a menu of sixteen, each with a one-line reputation (the Duchess: "Has outlived four husbands. Coincidence."), and **draws its face** on their phone. One guest per character, so everyone on the TV is told apart at a glance; there are as many characters as seats. A character is a costume only and has no bearing on the secret role, which is why the one in the deerstalker is the Gamekeeper and not a detective.
+- **Absurd flavor**: causes of death ("flattened by a chandelier that had been perfectly secure for 200 years"), and (planned) end-of-game awards. The private hunches plain Guests record at night are logged for exactly that: "sharpest nose".
+- **The reveal**: a rattling cellar door and a drumroll, then confetti and a stabbing-strings sting for a caught Killer, or a sad trombone for an innocent.
 
-## 8. Optional AI (Claude): adds flavor, never controls the rules
+## 7. Sound
+All sound is synthesized in the browser with the Web Audio API (`packages/client/src/audio.ts`): there are no audio files to license or load. Only the TV makes sound.
+- **Music**: one eight-bar D-minor waltz, arranged four ways. *Lobby*: a music box over an oom-pah-pah bass. *Day* (morning and the Parlour): the same waltz, slower and sparser, so it sits under conversation. *Tense* (every vote): a ticking ostinato over a walking bass. *Night*: a low drone with stray music-box notes and wind. Reveals play in silence so the effects land.
+- **Effects**: thunder at nightfall, a tolling bell for a murder, a chime when the victim survives, three knocks when voting opens, a pop for each ballot and each night pick, a drumroll, the Killer and innocent stings, a tick for each of the last five seconds of a decision, and win and lose fanfares.
+- **Rule**: every cue is tied to something the whole room can already see. Sound must never hint at who is doing what in secret. (The night pops are safe because everybody picks.)
+- Browsers stay silent until someone clicks or presses a key on the page. The TV shows "Click anywhere for sound" until then, and has Music and Effects switches in the corner.
+
+## 8. Optional AI (Claude): adds flavor, never controls the rules (not built)
 The server calls `claude-haiku-5-5` with short timeouts (≤2.5s). If a call fails or is slow, the game silently uses prewritten content instead. The game must be fully playable with AI off. Uses:
-- Host banter that reacts to the round, e.g. roasting the recipe or summarizing the vote drama.
-- Fresh customer orders and recipe themes, plus Spoil causes of death.
+- Butler banter that reacts to the round, e.g. summarizing the vote drama.
+- Fresh causes of death and accusations.
 - End-game awards based on what players submitted.
 - Content safety: a family-friendly system prompt, and a host toggle for "Spicy" or "Family".
 
 AI never judges game outcomes. Outcomes stay deterministic so the game stays fair and balanced.
 
-## 9. Visual Design: bright and cool
-- **Palette**: deep blueberry background `#1B1340` (so colors pop on a TV); accents hot frosting pink `#FF4FA3`, mint `#3DF5C4`, butter `#FFD84D`, grape `#7B5CFF`; Bad Egg green `#8BE04E`.
-- **Style**: chunky rounded type (Fredoka or Baloo 2), sticker-style outlined cards with thick dark borders and offset drop shadows, wobbly bouncy animations, and sprinkle confetti.
-- **TV**: big readable layouts (minimum 32px text), a kitchen-set backdrop, and an avatar shelf showing everyone's state (alive, Crumb, shielded).
-- **Phone**: one big action per screen, thumb-sized buttons, and haptic buzz on reveals. For secrecy, the role card is hold-to-reveal.
+
+## 9. Visual Design: bright and spooky
+- **Palette**: moonlit night `#140f2d` (so colors pop on a TV); accents candle gold `#ffc857`, blood pink-red `#ff4f6d`, ghost mint `#7df9c1`, violet `#8e6bff`; poison green `#a3e635`; bone cream `#f6efe0` for cards.
+- **Style**: a gothic display face (Grenze Gotisch) for titles over chunky rounded type (Fredoka) for everything else, sticker-style cards with thick dark borders and offset drop shadows, bouncy animations, and confetti. Spooky like a cartoon haunted house, not like a horror film.
+- **TV**: big readable layouts, the manor on the horizon under a full moon, a fork of lightning at nightfall, and a row of guests showing everyone's state (alive, murdered, in the cellar).
+- **Phone**: one big action per screen, thumb-sized buttons. For secrecy, the role card is hold-to-reveal.
+
 
 ## 10. Tech Architecture
 TypeScript monorepo using npm workspaces:
 ```
 packages/
-  engine/   # pure, deterministic game state machine (rules, roles, challenges) + unit tests
+  engine/   # pure, deterministic game state machine (rules, roles) + unit tests
   sim/      # Monte Carlo balance simulator using engine + bot strategies
-  server/   # Node + Socket.IO authoritative server; rooms, reconnection, AI host adapter
-  client/   # React + Vite; routes /host (TV) and /play (phone); Framer Motion, Howler audio
-  content/  # JSON decks: themes, orders, causes of death, host lines (AI fallback)
+  server/   # Node + Socket.IO authoritative server; rooms, reconnection, practice bots, recorder, report
+  client/   # React + Vite; /host is the TV, / is the phone; synthesized audio
 ```
 - **Rooms**: 4-letter codes with no vowels, so they never spell a word. A phone joins by entering the code at the game URL or by scanning a QR code on the TV.
-- **Authoritative server**: clients send intents, and the server sends each client only the state it is allowed to see. Role secrecy is enforced on the server.
+- **Authoritative server**: clients send intents, and the server sends each client only the state it is allowed to see. Role secrecy is enforced on the server: a living Guest's phone is never sent another living player's role, the Killers' picks go only to Killers, and the Inspector's findings only to the Inspector.
 - **Reconnect**: a session token in localStorage lets a player rejoin mid-game after their phone locks.
-- **Engine**: phases are explicit states (`LOBBY → ROLE_REVEAL → BREAKFAST → CHALLENGE → TABLE → VOTE → REVEAL → NIGHT → … → FINAL_TABLE → END`) with timers driven by the server.
+- **Engine**: phases are explicit states (`LOBBY → (TUTORIAL) → ROLE_REVEAL → NIGHT → MORNING → PARLOUR → VOTE → REVEAL → NIGHT → … → END`) with timers driven by the server. The win check runs after the room has seen each death, so the last murder still gets its morning.
 
-## 11. Build Phases
-1. ✅ **Engine + sim**: rules, role assignment, voting, Spoil, shields, recruitment, Final Table, and Pantry Run. Write unit tests and a sim script that reports win rates per player count.
-2. ✅ **Networking + lobby**: rooms, join flow, QR code, reconnection, and per-player state filtering.
-3. ✅ **TV + phone UI shell**: design tokens, avatar drawing, role reveal, Kitchen Table with the Suspicion Web, vote, oven reveal, night decoy, and the host's prewritten lines. Not built yet: the 15-second "defend yourself" spotlight, and anything for Crumbs to do (section 5).
-4. **Challenges**: Recipe Relay, Frosting Frenzy, Taste Test, Customer Complaints.
-5. **AI host**: the adapter, prompt templates, timeouts, fallback decks, and content toggle.
-6. **Polish**: audio, animations, awards, and accessibility (colorblind-safe role icons that never rely on color alone).
+## 11. Status
+Built: the rules engine, the simulator, networking and the lobby, the TV and phone screens, the how-to-play intro, music and sound effects, practice bots, the gameplay recorder and `npm run report`.
 
-## 12. Verification
-- `npm test` runs the engine unit tests, which cover every phase transition, tie-breaks, recruitment edge cases, and win conditions.
-- `npm run sim -- --players 6..16 --games 10000` checks that win rates stay within 45–55% for every player count.
-- Local playtest: run the server, open `/host` in one browser window, and open N `/play` tabs, using a different `?seat=` number in each so every tab is its own baker. Play a full game and confirm that no secret state leaks into non-Bad-Egg tabs, using the socket payload inspector.
-- Real playtest with 6+ people on a TV, recording the telemetry from section 6.
+Not built: the optional AI host (section 8), end-of-game awards, and accessibility polish (role icons that never rely on color alone, captions for sound cues).
+
+## 12. Verification and playtesting
+- `npm test` runs the engine unit tests (every phase, each role's night, tie-breaks, win conditions, what each seat may see) and server tests that play full games over real sockets.
+- `npm run sim -- --players 6..16 --games 8000` checks that win rates stay within 45–55% for every player count.
+- **Playtesting with bots**: one person can play a full game with practice bots in the other seats (see the README). Every game is recorded to `recordings/`, and `npm run report` turns the recordings into a summary and a list of signals.
+- **Practice bots are scaffolding for the beta**, kept in step with the simulator. A bot cannot hear table talk, so the server keeps a "bot table" (`BotTable` in `packages/server/src/bots.ts`): the same faint, shared read of each player the simulator uses, plus the role claims bots make to each other, which also appear as speech bubbles on the TV. `BOT_PARAMS` mirrors `DEFAULT_BOTS`. Bots also tell the table who they suspect each round, and lean a little toward whoever other bots accuse (`herd`); that stays inside the bot table and off the screen, apart from the speech bubbles. Bots cannot hear people, and since the discussion has no phone input, a person has no way to sway them. Two more limits to keep in mind when people play alongside bots. First, bot claims are more honest than people's: only a real Inspector bot ever says "I am the Inspector, and X is a Killer", and only a real Killer bot answers "no, *I* am the Inspector", so a person can take both lines at face value. Second, a Killer bot whose partner is a person picks on the same clock as every other bot and then switches to the person's victim the moment they choose (`partnerPicks`); it must never wait for them, because the TV's ready count would then give the Killers away.
+- Still needed: a real playtest with 6+ people around a TV. Bots test the flow, the screens and the arithmetic, not the conversation, and the conversation is now the whole game.
+
+**Playtest log**
+
+The first two entries are from the old rules (searches, a prize, an endgame vote) and are kept for the record.
+- *First solo playtest (6 seats: 1 person, 5 bots; bakery theme).* Killers won in 2 rounds and 3:50. The player, a Guest, survived but lost when two innocent Guests had been voted out; they made two votes, pointed twice, and were never on a search party. Rated 2 of 4: "Slightly confusing and the theme makes it weird. I think there should be a tutorial." Changes made: the how-to-play intro, the manor theme, music and sound effects, and a clearer end message when the Killers win by numbers. Open question: 6-seat games give each player very little to do. Options to test: a longer first round at 6, or everyone taking part in the search.
+- *Bot batches at every table size (manor theme).* 110 bot-only games, ten per size from 6 to 16, plus browser games with a scripted player at 6, 7, 10, 13 and 16 seats. Nothing broke, but: (1) Killers won 69 of 110, and all 20 games at 7 and 8 seats. The bots were at fault: Guest bots guessed blind and followed the crowd, and Killer bots steered the crowd, so a first-round vote found a Killer 12% of the time against about 25% by chance. (2) 7- and 8-seat games had a single search. (3) Almost no game ended on the vault vote (3 of 110). Changes made: a shared table read for the bots and Killer bots that follow the room, bots taking the Deadbolt and offering the accomplice note as often as the simulator assumes, and the new 7- and 8-seat settings. A second batch of 660 games: Guests won 51% overall, a first-round vote found a Killer 30% of the time, and 19% of games ended on the vault vote. Per size the Guests won between 35% (6 seats) and 67% (15 seats) of 60 games; most sizes were within a few points of half. Still open at the time: short games, and nothing for eliminated players to do.
+- *Rebuilt as a night-roles game.* The owner's verdict after those batches: the traitor-show structure does not work for a party; make it about factions and talking. The prize, searches, Deadbolt, accomplice note and endgame vote were removed, and the Inspector, Doctor and Mastermind added. Tuning: a sweep of 36 to 72 role mixes per table size (about 630 in all, 1,500 simulated games each), a closer grid of the mixes that keep both helpers, then full games through the real server by practice bots, in three rounds: 220 games (everything ran; nothing refused), 1,320 games (Guests 47% overall, and 41% at six seats against a simulated 54%, which exposed the simulator's Inspector leak described in section 4), and after re-tuning ten and thirteen seats, 1,320 more: Guests won 658 (50%), every size between 45% and 57%, no refused actions, no bot ever late. In those games the first vote found a Killer 23–55% of the time, the Doctor saved someone in about half of games at small tables and two thirds at large ones, and an Inspector bot went public in most games. At real pace with a host who calls the vote after 35 seconds, games ran 3 to 10 minutes; with people talking for two or three minutes a day, expect roughly 8 to 30.

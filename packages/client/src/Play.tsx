@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import { MIN_PLAYERS } from '../../engine/src/config.js';
 import { CODE_LENGTH, NAME_MAX, type StateMessage } from '../../server/src/protocol.js';
-import { AvatarEditor } from './avatar.js';
+import { AvatarEditor, type Cast } from './avatar.js';
 import { GameControls } from './GameControls.js';
 import { useRoom, type RoomConnection } from './net.js';
 import { OfflineBanner, Splash } from './ui.js';
 
-/** A baker's phone. */
+/** A guest's phone. */
 export function Play() {
   const room = useRoom('player');
   if (room.restoring) return <Splash>Finding your seat…</Splash>;
@@ -42,7 +42,7 @@ function JoinForm({ room }: { room: RoomConnection }) {
   return (
     <form className="join" onSubmit={submit}>
       <div className="logo small">
-        The Great <span>Bake Betrayal</span>
+        Murder at <span>Mothwick Manor</span>
       </div>
       {room.notice && <p className="notice">{room.notice}</p>}
       <label>
@@ -61,11 +61,11 @@ function JoinForm({ room }: { room: RoomConnection }) {
       </label>
       <label>
         Your name
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX} placeholder="Chef…" autoComplete="off" />
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX} placeholder="Your name…" autoComplete="off" />
       </label>
       {error && <p className="error">{error}</p>}
       <button className="big" disabled={!ready}>
-        {busy ? 'Joining…' : 'Join the kitchen'}
+        {busy ? 'Joining…' : 'Enter the manor'}
       </button>
     </form>
   );
@@ -79,26 +79,33 @@ function PhoneLobby({ msg, room: conn }: { msg: StateMessage; room: RoomConnecti
   const isVip = me?.id === room.vipId;
   const missing = MIN_PLAYERS - view.players.length;
   const myName = view.players.find((p) => p.id === me?.id)?.name;
+  const taken: Cast = {};
+  for (const p of view.players) {
+    const avatar = conn.avatars[p.id];
+    if (avatar && p.id !== me?.id) taken[avatar.body] = { name: p.name, avatar };
+  }
 
   return (
     <div className="panel">
       <h1>You're in, {myName}!</h1>
       <p>
-        Room <strong>{room.code}</strong> · {view.players.length} baker{view.players.length === 1 ? '' : 's'} so far. You'll show up on the TV like this:
+        Room <strong>{room.code}</strong> · {view.players.length} guest{view.players.length === 1 ? '' : 's'} so far.{isVip ? ' You joined first, so you start the game.' : ''} Here is how you look on the TV:
       </p>
       {me && conn.avatars[me.id] && (
-        <AvatarEditor key={me.id} initial={conn.avatars[me.id]!} onChange={(avatar) => void act({ type: 'setAvatar', avatar })} />
+        <AvatarEditor key={me.id} initial={conn.avatars[me.id]!} taken={taken} onChange={(avatar) => act({ type: 'setAvatar', avatar })} />
       )}
-      {isVip ? (
-        <>
-          <p className="hint">You joined first, so you get to start the game once everyone is in.</p>
-          <button className="big" disabled={missing > 0} onClick={async () => setError(await act({ type: 'start' }))}>
-            {missing > 0 ? `Need ${missing} more baker${missing === 1 ? '' : 's'}` : "Everyone's in. Start!"}
-          </button>
-        </>
-      ) : (
-        <p className="hint">Waiting for the game to start…</p>
-      )}
+      {/* Stuck to the bottom of the screen: the character menu is long, and Start must never scroll away. */}
+      <div className="lobby-foot">
+        {isVip ? (
+          <>
+            <button className="big" disabled={missing > 0} onClick={async () => setError(await act({ type: 'start' }))}>
+              {missing > 0 ? `Need ${missing} more guest${missing === 1 ? '' : 's'} to start` : "Everyone's in. Start!"}
+            </button>
+          </>
+        ) : (
+          <p className="hint">Waiting for the game to start…</p>
+        )}
+      </div>
       {error && <p className="error">{error}</p>}
       <button className="quiet" onClick={() => void act({ type: 'leave' })}>
         Leave

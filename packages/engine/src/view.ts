@@ -1,6 +1,5 @@
-import { crewSize, type GameConfig } from './config.js';
-import { alivePlayers } from './engine.js';
-import type { GameState, Ingredient, PlayerId, Role } from './types.js';
+import type { GameConfig } from './config.js';
+import { isKillerRole, type Finding, type GameState, type PlayerId, type Role } from './types.js';
 
 /** 'host' is the TV: it sees what the whole room sees, and no secrets. */
 export type Viewer = PlayerId | 'host';
@@ -9,121 +8,83 @@ export interface PublicPlayer {
   id: PlayerId;
   name: string;
   alive: boolean;
-  shielded: boolean;
-  eliminatedBy?: 'spoiled' | 'banished';
+  eliminatedBy?: 'murdered' | 'cellar';
   /**
-   * Only known for eliminated players, yourself, fellow Bad Eggs, or at game end. Bakers banished
-   * at the Final Table are `sealed`: their role stays hidden until the game is over.
+   * Known for the dead, yourself, your fellow Killers, and everybody once the game is over.
+   * A ghost's phone knows every role: the dead get to watch the living get it wrong.
    */
   role?: Role;
-  sealed?: boolean;
 }
 
 export interface GameView {
   phase: GameState['phase'];
   round: number;
-  pot: number;
-  finalTable: boolean;
-  /** This game's public rules: everyone may know how many Bad Eggs started and which powers exist. */
-  rules: Pick<GameConfig, 'badEggs' | 'recruitment' | 'doubleBatch' | 'quietFirstNight' | 'pantryReward' | 'shieldCost'> | null;
+  /** This game's public rules: everyone may know which roles were dealt. */
+  rules: GameConfig | null;
   players: PublicPlayer[];
   me: { id: PlayerId; role: Role; alive: boolean } | null;
-  pantry: {
-    headBaker: PlayerId;
-    /** How many bakers the Head Baker must pick. */
-    crewSize: number;
-    crew: PlayerId[];
-    submitted: PlayerId[];
-    mySubmission?: Ingredient;
-    salts?: number;
-    success?: boolean;
-    shieldClaimedBy?: PlayerId;
-  } | null;
   vote: {
     candidates: PlayerId[] | null;
     isRevote: boolean;
     voted: PlayerId[];
     myBallot?: PlayerId;
   } | null;
-  /** The ballots behind the latest banishment; public once revealed. */
+  /** The ballots behind the latest cellar vote; public once revealed. */
   revealedBallots: Record<PlayerId, PlayerId> | null;
-  /** No role when the oven stayed shut (Final Table). */
-  lastBanished: { id: PlayerId; role?: Role } | null;
-  /** Kitchen Table: who is pointing their whisk at whom. Public. */
-  points: Record<PlayerId, PlayerId>;
-  /** The split of the last "Serve the Cake" vote that didn't pass: counts only, never names. */
-  finalTally: { end: number; continue: number } | null;
+  lastCellar: { id: PlayerId; role: Role } | null;
+  night: {
+    /** Living players who have made their night pick. Everybody makes one, so this gives nothing away. */
+    ready: PlayerId[];
+    quiet: boolean;
+    myPick?: PlayerId;
+    /** Killers only: what each Killer has picked so far. */
+    killerPicks?: Record<PlayerId, PlayerId>;
+    /** The Doctor only: last night's patient, who cannot be picked again. */
+    cantGuard?: PlayerId;
+  } | null;
   /**
-   * The room only learns who was spoiled. As on the show, a quiet night could be a Golden
-   * Whisk save or a recruitment: only the Bad Eggs know which.
+   * The room learns who died, or that the victim survived. Only the Killers learn who it
+   * was they failed to kill, and only the Doctor learns that their patient was the one.
    */
-  lastNight: { spoiled: PlayerId[]; shieldSaved?: PlayerId[]; recruited?: boolean } | null;
-  /** Bad Eggs only. */
-  night: GameState['night'];
-  recruitOffer: boolean;
-  finalVoted: PlayerId[];
+  lastNight: { round: number; murdered: PlayerId | null; survived: boolean; attacked?: PlayerId; iSavedThem?: boolean } | null;
+  /** The Inspector only. */
+  findings: Finding[] | null;
   winner: GameState['winner'];
   endReason: string | null;
-  payouts: Record<PlayerId, number>;
 }
 
 export function viewFor(s: GameState, viewer: Viewer): GameView {
   const me = viewer === 'host' ? undefined : s.players.find((p) => p.id === viewer);
-  const iAmEgg = me?.role === 'badEgg';
+  const iKill = !!me && isKillerRole(me.role);
   const over = s.phase === 'END';
+  const dealt = s.phase !== 'LOBBY';
+  // The guest just voted into the cellar is told nothing more until the room has watched the
+  // door open: their phone would otherwise show every role while the ballots are still being read.
+  const onTheStairs = s.phase === 'REVEAL' && s.lastCellar?.id === me?.id;
+  const ghost = !!me && !me.alive && !onTheStairs;
 
   const players: PublicPlayer[] = s.players.map((p) => {
-    const sealed = !!p.sealed && !over;
-    const roleKnown = over || (!p.alive && !sealed) || p.id === me?.id || (iAmEgg && p.role === 'badEgg');
+    const roleKnown = over || !p.alive || ghost || p.id === me?.id || (iKill && isKillerRole(p.role));
     return {
       id: p.id,
       name: p.name,
       alive: p.alive,
-      shielded: p.shielded,
       ...(p.eliminatedBy ? { eliminatedBy: p.eliminatedBy } : {}),
-      ...(sealed ? { sealed } : {}),
-      ...(roleKnown && s.phase !== 'LOBBY' ? { role: p.role } : {}),
+      ...(roleKnown && dealt ? { role: p.role } : {}),
     };
   });
 
   const lastVoteLog = [...s.log].reverse().find((e) => e.t === 'vote');
   const showBallots = s.phase === 'REVEAL' || (s.phase === 'VOTE' && s.vote?.isRevote);
 
-  const lastFinalVote = [...s.log].reverse().find((e) => e.t === 'finalVote');
-  let finalTally: GameView['finalTally'] = null;
-  if (s.finalTable && lastFinalVote?.t === 'finalVote') {
-    const votes = Object.values(lastFinalVote.votes);
-    finalTally = { end: votes.filter((v) => v === 'end').length, continue: votes.filter((v) => v !== 'end').length };
-  }
-  const banished = s.lastBanished;
-  const banishedRoleKnown = !!banished && (over || !banished.sealed || banished.id === me?.id || (iAmEgg && banished.role === 'badEgg'));
-
-  const inOffer = s.phase === 'RECRUIT_OFFER' && (s.recruit.offeredTo === me?.id || iAmEgg);
+  const n = s.lastNight;
+  const sawAll = over || ghost;
   return {
-    // Everyone outside the deal just sees a quiet night.
-    phase: s.phase === 'RECRUIT_OFFER' && !inOffer ? 'NIGHT' : s.phase,
+    phase: s.phase,
     round: s.round,
-    pot: s.pot,
-    finalTable: s.finalTable,
-    rules: s.config && {
-      badEggs: s.config.badEggs,
-      recruitment: s.config.recruitment,
-      doubleBatch: s.config.doubleBatch,
-      quietFirstNight: s.config.quietFirstNight,
-      pantryReward: s.config.pantryReward,
-      shieldCost: s.config.shieldCost,
-    },
+    rules: s.config,
     players,
     me: me ? { id: me.id, role: me.role, alive: me.alive } : null,
-    pantry: s.pantry && {
-      headBaker: s.pantry.headBaker,
-      crewSize: crewSize(alivePlayers(s).length, s.config),
-      crew: s.pantry.crew,
-      submitted: Object.keys(s.pantry.submissions),
-      ...(me && s.pantry.submissions[me.id] ? { mySubmission: s.pantry.submissions[me.id] } : {}),
-      ...(s.pantry.salts !== undefined ? { salts: s.pantry.salts, success: s.pantry.success! } : {}),
-      ...(s.pantry.shieldClaimedBy ? { shieldClaimedBy: s.pantry.shieldClaimedBy } : {}),
-    },
     vote: s.vote && {
       candidates: s.vote.candidates,
       isRevote: s.vote.isRevote,
@@ -131,15 +92,25 @@ export function viewFor(s: GameState, viewer: Viewer): GameView {
       ...(me && s.vote.ballots[me.id] ? { myBallot: s.vote.ballots[me.id] } : {}),
     },
     revealedBallots: showBallots && lastVoteLog?.t === 'vote' ? lastVoteLog.ballots : null,
-    lastBanished: banished && { id: banished.id, ...(banishedRoleKnown ? { role: banished.role } : {}) },
-    points: s.phase === 'TABLE' || s.phase === 'VOTE' ? s.points : {},
-    finalTally,
-    lastNight: s.lastNight && (iAmEgg || over ? s.lastNight : { spoiled: s.lastNight.spoiled }),
-    night: iAmEgg && s.night ? s.night : null,
-    recruitOffer: inOffer,
-    finalVoted: Object.keys(s.finalVotes),
+    lastCellar: s.lastCellar,
+    night: s.night && {
+      ready: Object.keys(s.night.picks),
+      quiet: s.night.quiet,
+      ...(me && s.night.picks[me.id] ? { myPick: s.night.picks[me.id] } : {}),
+      ...(iKill
+        ? { killerPicks: Object.fromEntries(Object.entries(s.night.picks).filter(([id]) => isKillerRole(s.players.find((p) => p.id === id)!.role))) }
+        : {}),
+      ...(me?.role === 'doctor' && s.lastGuarded ? { cantGuard: s.lastGuarded } : {}),
+    },
+    lastNight: n && {
+      round: n.round,
+      murdered: n.murdered,
+      survived: !!n.attacked && !n.murdered,
+      ...(n.attacked && (iKill || sawAll) ? { attacked: n.attacked } : {}),
+      ...(me?.role === 'doctor' && n.attacked && !n.murdered ? { iSavedThem: true } : {}),
+    },
+    findings: me?.role === 'inspector' ? s.findings : null,
     winner: s.winner,
     endReason: s.endReason,
-    payouts: s.payouts,
   };
 }

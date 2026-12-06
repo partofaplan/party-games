@@ -1,6 +1,6 @@
 /**
- * npm run sim -- [--players 6..16] [--games 2000] [--tell 0.35] [--saltChance 0.6] ...
- * Any BotParams key can be overridden as a flag. Target: Faithful win rate 45-55%.
+ * npm run sim -- [--players 6..16] [--games 4000] [--tell 0.3] [--claim 0.85] ...
+ * Any BotParams key can be overridden as a flag. Target: Guests win 45-55% of games.
  */
 import { defaultConfig } from '../../engine/src/index.js';
 import { DEFAULT_BOTS, simulate, type BotParams } from './sim.js';
@@ -12,7 +12,7 @@ const flag = (name: string) => {
 };
 
 const [lo, hi] = (flag('players') ?? '6..16').split('..').map(Number) as [number, number?];
-const games = Number(flag('games') ?? 2000);
+const games = Number(flag('games') ?? 4000);
 const bots: BotParams = { ...DEFAULT_BOTS };
 for (const key of Object.keys(bots) as (keyof BotParams)[]) {
   const v = flag(key);
@@ -20,15 +20,16 @@ for (const key of Object.keys(bots) as (keyof BotParams)[]) {
 }
 
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`.padStart(6);
+const yn = (b: boolean) => (b ? 'yes' : ' no');
 console.log(`bots: ${JSON.stringify(bots)}\n`);
-console.log('players  eggs  final@  recruit  double  sleepy  faithful-win  rounds  avg-pot  egg-out-R1  recruited  served  served-with-egg');
+console.log('players  killers  inspector  doctor  mastermind  opening  guests-win  rounds  killer-out-day-1  saves  found  inspector-murdered  misfires');
 for (let n = lo; n <= (hi ?? lo); n++) {
   const c = defaultConfig(n);
   const r = simulate(n, games, bots);
-  const balanced = r.faithfulWinRate >= 0.45 && r.faithfulWinRate <= 0.55 ? '✓' : '✗';
+  const balanced = r.guestsWinRate >= 0.45 && r.guestsWinRate <= 0.55 ? '✓' : '✗';
   console.log(
-    `${String(n).padStart(7)}  ${String(c.badEggs).padStart(4)}  ${String(c.finalTableAt).padStart(6)}  ${String(c.recruitment).padStart(7)}  ${String(c.doubleBatch).padStart(6)}  ${String(c.quietFirstNight).padStart(6)}  ` +
-      `${pct(r.faithfulWinRate)} ${balanced}     ${r.avgRounds.toFixed(1).padStart(5)}  ${String(Math.round(r.avgPot)).padStart(7)}  ` +
-      `${pct(r.eggBanishedRound1Rate)}      ${pct(r.recruitRate)}  ${pct(r.servedRate)}     ${pct(r.servedWithEggRate)}`,
+    `${String(n).padStart(7)}  ${String(c.killers).padStart(7)}  ${yn(c.inspector).padStart(9)}  ${yn(c.doctor).padStart(6)}  ${yn(c.mastermind).padStart(10)}  ${c.opening.padStart(7)}  ` +
+      `${pct(r.guestsWinRate)} ${balanced}    ${r.avgRounds.toFixed(1).padStart(6)}  ${pct(r.killerOutDay1Rate).padStart(16)}  ${r.savesPerGame.toFixed(2).padStart(5)}  ${r.foundPerGame.toFixed(2).padStart(5)}  ` +
+      `${pct(r.inspectorMurderedRate).padStart(18)}  ${r.misfiresPerGame.toFixed(2).padStart(8)}`,
   );
 }

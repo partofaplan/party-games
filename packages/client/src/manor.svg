@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 220" preserveAspectRatio="xMidYMax slice">
+  <g fill="#0b0720">
+    <path d="M0 220 L0 198 Q400 170 800 182 Q1200 170 1600 198 L1600 220 Z"/>
+    <!-- the manor, tucked into the right-hand corner -->
+    <g transform="translate(520 52) scale(0.7)">
+      <path d="M1010 240 L1010 132 L1036 132 L1036 96 L1050 96 L1050 132 L1110 132 L1180 70 L1250 132 L1310 132 L1310 104 L1324 104 L1324 132 L1350 132 L1350 240 Z"/>
+      <path d="M960 240 L960 96 L952 96 L990 20 L1028 96 L1020 96 L1020 240 Z"/>
+      <path d="M1340 240 L1340 112 L1333 112 L1368 48 L1403 112 L1396 112 L1396 240 Z"/>
+      <path d="M1396 240 L1396 168 L1470 168 L1470 240 Z M1388 168 L1433 138 L1478 168 Z"/>
+      <path d="M988 20 L988 2 L992 2 L992 20 Z M1366 48 L1366 30 L1370 30 L1370 48 Z"/>
+    </g>
+    <!-- a dead tree and a few gravestones, in the left-hand corner -->
+    <g transform="translate(-70 38) scale(0.7)">
+      <path d="M236 260 L244 170 L214 128 L220 124 L246 156 L250 104 L226 74 L232 70 L252 92 L258 52 L266 54 L262 110 L292 82 L298 88 L264 128 L262 164 L300 140 L304 148 L262 180 L270 260 Z"/>
+      <path d="M380 256 L380 226 Q380 212 394 212 Q408 212 408 226 L408 256 Z M446 254 L446 234 L440 234 L440 226 L446 226 L446 216 L454 216 L454 226 L460 226 L460 234 L454 234 L454 254 Z M500 252 L500 230 Q500 220 511 220 Q522 220 522 230 L522 252 Z"/>
+    </g>
+  </g>
+  <g fill="#ffc857" transform="translate(520 52) scale(0.7)">
+    <rect x="980" y="112" width="18" height="30" rx="9"/>
+    <rect x="1060" y="160" width="18" height="28" rx="3"/>
+    <rect x="1168" y="112" width="24" height="34" rx="12"/>
+    <rect x="1280" y="160" width="18" height="28" rx="3"/>
+    <rect x="1359" y="128" width="18" height="30" rx="9" opacity="0.55"/>
+    <rect x="1424" y="188" width="16" height="22" rx="3" opacity="0.8"/>
+  </g>
+</svg>

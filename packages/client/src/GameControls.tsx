@@ -3,9 +3,16 @@ import { isKillerRole, teamOf, type GameView, type PlayerId, type PublicPlayer, 
 import { NOTE_MAX, type Avatar, type ClientAction, type StateMessage } from '../../server/src/protocol.js';
 import { AvatarArt } from './avatar.js';
 import { useCountdown, type RoomConnection } from './net.js';
-import { listNames, nameOf, nightNumber, ROLE_ICONS, ROLE_NAMES, roleLabel } from './ui.js';
+import { listNames, nameOf, nightNumber, RoleMark, ROLE_NAMES, roleLabel } from './ui.js';
 
 type Avatars = Record<PlayerId, Avatar>;
+
+const PHONE_SCENE: Partial<Record<GameView['phase'], string>> = {
+  TUTORIAL: 'graves',
+  MORNING: 'morning',
+  PARLOUR: 'parlour',
+  REVEAL: 'cellar',
+};
 
 /** A guest's phone during the game: one clear job per screen, and the secret role a hold away. */
 export function GameControls({ msg, room }: { msg: StateMessage; room: RoomConnection }) {
@@ -26,30 +33,35 @@ export function GameControls({ msg, room }: { msg: StateMessage; room: RoomConne
   const playtest = msg.room.bots.length > 0;
   // The guest being locked up watches the reveal with everybody else before turning ghost.
   const ghost = !me.alive && view.phase !== 'END' && !(view.phase === 'REVEAL' && view.lastCellar?.id === me.id);
+  const scene = PHONE_SCENE[view.phase];
+  const phaseKey = `${view.phase}-${view.round}`;
 
   return (
-    <div className="panel">
+    <div className="panel phone-game" data-phase={view.phase}>
       <header className="phone-bar">
         <span className="me">
           <AvatarArt avatar={avatars[me.id]} />
-          {nameOf(view, me.id)}
+          <span>{nameOf(view, me.id)}</span>
         </span>
-        <span>{view.round < 1 ? 'Mothwick Manor' : `${view.phase === 'NIGHT' ? `Night ${nightNumber(view)}` : `Day ${view.round}`}`}</span>
-        <span className="clock">{seconds === null ? '' : `${seconds}s`}</span>
+        <span className="phase-date">{view.round < 1 ? 'Mothwick Manor' : `${view.phase === 'NIGHT' ? `Night ${nightNumber(view)}` : `Day ${view.round}`}`}</span>
+        {seconds !== null && <span className={`clock${seconds <= 5 ? ' urgent' : ''}`} role="timer">{seconds}s</span>}
       </header>
       {playtest && <FlagButton send={room.act} />}
-      {ghost ? (
-        <div className="info">
-          <h1>You're a ghost now 👻</h1>
-          <p>You can see everything now. Keep it to yourself: watch the TV, and no hints from beyond the grave.</p>
-          <WhoIsWho view={view} avatars={avatars} />
-        </div>
-      ) : (
-        <PhaseControls view={view} send={send} isVip={isVip} avatars={avatars} />
-      )}
+      <div className="phone-phase" key={ghost ? 'ghost' : phaseKey}>
+        {scene && !ghost && <div className={`phone-scene phone-scene-${scene}`} aria-hidden="true" />}
+        {ghost ? (
+          <div className="info">
+            <h1>You're a ghost now</h1>
+            <p>You can see everything now. Keep it to yourself: watch the TV, and no hints from beyond the grave.</p>
+            <WhoIsWho view={view} avatars={avatars} />
+          </div>
+        ) : (
+          <PhaseControls view={view} send={send} isVip={isVip} avatars={avatars} />
+        )}
+      </div>
       {playtest && view.phase === 'END' && <Feedback send={room.act} />}
-      {error && <p className="error">{error}</p>}
-      {view.phase !== 'TUTORIAL' && view.phase !== 'END' && !ghost && <RolePeek view={view} big={view.phase === 'ROLE_REVEAL'} />}
+      {error && <p className="error" role="alert">{error}</p>}
+      {view.phase !== 'TUTORIAL' && view.phase !== 'END' && !ghost && <RolePeek key={`peek-${phaseKey}`} view={view} big={view.phase === 'ROLE_REVEAL'} />}
     </div>
   );
 }
@@ -193,24 +205,61 @@ function nightNews(view: GameView): string | null {
  */
 function RolePeek({ view, big }: { view: GameView; big: boolean }) {
   const [showing, setShowing] = useState(false);
+  useEffect(() => {
+    const hide = () => setShowing(false);
+    window.addEventListener('blur', hide);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      window.removeEventListener('blur', hide);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, []);
   const me = view.me!;
   // Only for Killers: a caught Killer's role is public, and is nobody else's "fellow".
   const partners = isKillerRole(me.role) ? view.players.filter((p) => p.role && isKillerRole(p.role) && p.id !== me.id) : [];
   const news = nightNews(view);
   const findings = (view.findings ?? []).filter((f) => !news || f.round !== view.round);
   const morning = view.phase === 'MORNING';
-  const hold = { onPointerDown: () => setShowing(true), onPointerUp: () => setShowing(false), onPointerLeave: () => setShowing(false), onPointerCancel: () => setShowing(false) };
+  const hide = () => setShowing(false);
   return (
-    <button className={`role-peek ${big ? 'card-size' : ''} ${showing ? teamOf(me.role) : ''}`} {...hold} onContextMenu={(e) => e.preventDefault()}>
+    <button
+      type="button"
+      className={`role-peek${big ? ' card-size' : ''}${showing ? ` ${teamOf(me.role)}` : ' sealed'}`}
+      onPointerDown={(e) => {
+        if (e.isPrimary && e.button === 0) setShowing(true);
+      }}
+      onPointerUp={hide}
+      onPointerLeave={hide}
+      onPointerCancel={hide}
+      onLostPointerCapture={hide}
+      onKeyDown={(e) => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          if (!e.repeat) setShowing(true);
+        }
+        if (e.key === 'Escape') hide();
+      }}
+      onKeyUp={(e) => {
+        if (e.key === ' ' || e.key === 'Enter') hide();
+      }}
+      onBlur={hide}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       {!showing ? (
         <>
-          {big && <span className="role-icon">🤫</span>}
-          <span>{morning ? 'Hold to see what you learned in the night' : big ? 'Hold to see your secret role' : 'Hold to see your secrets'}</span>
+          <span className="role-seal" aria-hidden="true">
+            <span className="role-seal-mark">M</span>
+          </span>
+          <span className="role-action">{morning ? 'Hold to read your night notes' : big ? 'Hold to reveal your role' : 'Hold to see your secrets'}</span>
         </>
       ) : (
         <>
-          {big && <span className="role-icon">{ROLE_ICONS[me.role]}</span>}
-          <span>{ROLE_TITLE[me.role]}</span>
+          {big && (
+            <span className="role-icon" aria-hidden="true">
+              <RoleMark role={me.role} />
+            </span>
+          )}
+          <span className="role-action">{ROLE_TITLE[me.role]}</span>
           {big && <small>{ROLE_BRIEF[me.role]}</small>}
           {partners.length > 0 && (
             <small>
@@ -244,6 +293,7 @@ function GuestButton({ player, avatars, chosen, onClick, extra, disabled }: { pl
         {player.name}
         {extra}
       </span>
+      {chosen && <span className="choice-mark" aria-hidden="true">✓</span>}
     </button>
   );
 }
@@ -273,7 +323,7 @@ function PhaseControls({ view, send, isVip, avatars }: { view: GameView; send: (
 
   switch (view.phase) {
     case 'ROLE_REVEAL':
-      return <Info title="Your secret role is ready">Hold the card to peek. Don't let anyone see!</Info>;
+      return <Info title="For your eyes only" />;
 
     case 'TUTORIAL':
       return (
@@ -292,7 +342,7 @@ function PhaseControls({ view, send, isVip, avatars }: { view: GameView; send: (
       return <NightControls view={view} send={send} avatars={avatars} />;
 
     case 'MORNING':
-      return <Info title="Morning">Look at the TV to see who made it through the night. Then hold your card below: it shows anything you learned.</Info>;
+      return <Info title="Morning">Watch the TV to see who made it through the night.</Info>;
 
     case 'PARLOUR': {
       return (
@@ -331,7 +381,7 @@ function PhaseControls({ view, send, isVip, avatars }: { view: GameView; send: (
       const iWon = teamOf(me.role) === view.winner;
       return (
         <div className="info">
-          <h1>{iWon ? 'Your side wins! 🎉' : 'Your side loses 💀'}</h1>
+          <h1>{iWon ? 'Your side wins!' : 'Your side loses'}</h1>
           <p>{view.endReason}</p>
           <p className="notice">
             You were {me.role === 'guest' || me.role === 'killer' ? 'a' : 'the'} {ROLE_NAMES[me.role]}. Here is everybody else:
@@ -355,7 +405,7 @@ function PhaseControls({ view, send, isVip, avatars }: { view: GameView; send: (
 function NightControls({ view, send, avatars }: { view: GameView; send: (a: ClientAction) => Promise<void>; avatars: Avatars }) {
   const me = view.me!;
   const night = view.night;
-  if (!night) return <Info title="Night falls 🌙">Eyes on your own phone.</Info>;
+  if (!night) return <Info title="Night falls">Eyes on your own phone.</Info>;
   const alive = view.players.filter((p) => p.alive);
   const killing = isKillerRole(me.role);
   const canPickSelf = me.role === 'doctor' && !!view.rules?.doctorSelf;
@@ -376,7 +426,7 @@ function NightControls({ view, send, avatars }: { view: GameView; send: (a: Clie
 
   return (
     <div className="info">
-      <h1>🌙 Pick one guest</h1>
+      <h1>Pick one guest</h1>
       <p>{prompt}</p>
       <div className="choices">
         {options.map((p) => (

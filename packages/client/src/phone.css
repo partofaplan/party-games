@@ -1,0 +1,690 @@
+.phone {
+  --phone-panel: #142c29;
+  --phone-plum: #2d233d;
+  --phone-outline: #0b1718;
+  --phone-line: #627852;
+  --phone-muted: #d3d5ba;
+  width: min(100%, 34rem);
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding: max(1rem, env(safe-area-inset-top)) clamp(0.8rem, 4vw, 1.4rem)
+    calc(1rem + env(safe-area-inset-bottom));
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+.phone:has(.invitation) {
+  display: grid;
+  align-items: center;
+}
+
+.phone :is(.big, .small-btn, .quiet) {
+  min-height: 2.75rem;
+}
+
+.phone :is(.big, .small-btn) {
+  border-radius: 0.65rem;
+}
+
+.phone .small-btn:not(:disabled) {
+  border-color: #7a8361;
+  background-color: #283e33;
+}
+
+.phone .small-btn:hover:not(:disabled) {
+  background-color: #3a503c;
+}
+
+.phone .big:disabled {
+  border-color: #4d5c4f;
+  color: #c4c7ad;
+  background: #1e332d;
+}
+
+.phone .invitation {
+  overflow: hidden;
+  border: 2px solid var(--phone-line);
+  border-radius: 1.05rem;
+  background: var(--phone-panel);
+  box-shadow: 0 5px 0 var(--phone-outline), 0 1.1rem 2.8rem #070f1ab3;
+  animation: phone-panel-in 420ms ease-out both;
+}
+
+.phone .invitation-cover {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: end;
+  min-height: clamp(12rem, 33vh, 18rem);
+  padding: 1rem 1rem 1.2rem;
+  overflow: hidden;
+  border-bottom: 2px solid var(--phone-line);
+}
+
+.phone .invitation-landscape {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  background: #1c3440 url('/art/manor.webp') center 50% / cover no-repeat;
+  animation: phone-landscape-in 620ms ease-out both;
+}
+
+.phone .invitation-cover::before,
+.phone .invitation-cover::after {
+  position: absolute;
+  pointer-events: none;
+  content: '';
+}
+
+.phone .invitation-cover::before {
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 30%, #101d1a22 50%, #101d1af0 100%);
+}
+
+.phone .invitation-cover::after {
+  inset: 0.45rem;
+  border: 1px solid #f4dd8759;
+  border-bottom-color: #f4dd872b;
+  border-radius: 0.6rem 0.6rem 0 0;
+}
+
+.phone .invitation-brand {
+  display: grid;
+  gap: 0.65rem;
+  justify-items: center;
+  text-align: center;
+  text-shadow: 0 2px 0 #07191b, 0 4px 0.85rem #07191b;
+}
+
+.phone .invitation-brand .brand-title {
+  margin: 0;
+}
+
+.phone .invitation-brand .brand-kicker-line {
+  font-size: clamp(1rem, 5vw, 1.5rem);
+}
+
+.phone .invitation-brand .brand-title-line {
+  font-size: clamp(2.75rem, 12vw, 4.75rem);
+}
+
+.phone .invitation-brand p,
+.phone .arrival-details,
+.phone .phase-date {
+  color: var(--candle);
+  font-size: 0.75rem;
+  font-weight: 750;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.phone .join {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1.15rem, 5vw, 1.8rem);
+}
+
+.phone .join h2,
+.phone .panel h1 {
+  overflow-wrap: anywhere;
+  font-family: var(--gothic);
+  font-size: clamp(1.8rem, 7vw, 2.65rem);
+  font-weight: 750;
+  line-height: 0.98;
+  text-wrap: balance;
+}
+
+.phone .join h2 {
+  margin-bottom: 0.15rem;
+  font-size: clamp(1.8rem, 7vw, 2.25rem);
+  color: var(--cream);
+}
+
+.phone .join label {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--cream);
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+
+.phone :is(.join, .flag-form, .feedback) input {
+  width: 100%;
+  min-width: 0;
+  min-height: 3.15rem;
+  padding: 0.5em 0.75em;
+  border: 1px solid #758767;
+  border-radius: 0.5rem;
+  color: var(--cream);
+  background: #0b1f1e;
+  box-shadow: inset 0 2px 0 #070f11b3;
+  font-size: 1.0625rem;
+}
+
+.phone :is(.join, .flag-form, .feedback) input::placeholder {
+  color: #bdc3a5;
+}
+
+.phone .join .code-input {
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.27em;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone .panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: calc(100dvh - max(1rem, env(safe-area-inset-top)) - 1rem - env(safe-area-inset-bottom));
+}
+
+.phone .arrival-letter {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1.35rem 1.2rem 1.6rem;
+  border: 2px solid var(--phone-line);
+  border-radius: 0.85rem;
+  background: linear-gradient(110deg, #172924 10%, #172924ee 35%, #17292466 100%),
+    var(--phone-panel) url('/art/manor.webp') center 53% / cover no-repeat;
+  box-shadow: 0 4px 0 var(--phone-outline);
+  animation: phone-panel-in 380ms ease-out both;
+}
+
+.phone .arrival-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+}
+
+.phone .arrival-details strong {
+  margin-left: 0.2rem;
+  color: var(--cream);
+  letter-spacing: 0.18em;
+}
+
+.phone .arrival-details > span {
+  padding: 0.12rem 0.4rem;
+  border: 1px solid #a58b4d;
+  border-radius: 0.25rem;
+  background: #192b24;
+}
+
+.phone .arrival-letter p {
+  max-width: 28ch;
+  color: var(--cream);
+}
+
+.phone .lobby-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.65rem 0 calc(0.65rem + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--phone-line);
+  background: #112522;
+}
+
+.phone .lobby-foot .hint {
+  margin: 0;
+  text-align: center;
+}
+
+.phone .phone-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 3.2rem;
+  padding: 0.35rem 0.65rem;
+  border: 2px solid var(--phone-line);
+  border-radius: 0.72rem;
+  color: var(--cream);
+  background: var(--phone-panel);
+  box-shadow: 0 3px 0 var(--phone-outline);
+}
+
+.phone .phone-bar .me {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  font-weight: 650;
+}
+
+.phone .phone-bar .me span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone .phone-bar .me svg {
+  flex: 0 0 2.35rem;
+  width: 2.35rem;
+  border: 1px solid #ac935b;
+  border-radius: 0.42rem;
+}
+
+.phone .phone-bar .clock {
+  flex: none;
+  min-width: 3ch;
+  padding: 0.15em 0.4em;
+  border: 1px solid #80966c;
+  border-radius: 0.4rem;
+  color: var(--cream);
+  background: #0c211e;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.phone .phone-bar .clock.urgent {
+  border-color: #d5987a;
+  color: #ffe0ac;
+  background: #7e352f;
+}
+
+.phone .phone-phase,
+.phone .info {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.phone .phone-phase {
+  animation: phone-panel-in 310ms ease-out both;
+}
+
+.phone .info {
+  padding: clamp(0.85rem, 4vw, 1.2rem);
+  border: 2px solid var(--phone-line);
+  border-radius: 0.82rem;
+  background: linear-gradient(140deg, #233d31, var(--phone-panel));
+  box-shadow: 0 4px 0 var(--phone-outline);
+}
+
+.phone .phone-game[data-phase='NIGHT'] .info {
+  border-color: #7b648a;
+  background: linear-gradient(140deg, #433257, var(--phone-plum));
+}
+
+.phone .phone-game[data-phase='VOTE'] .info {
+  border-color: #a67460;
+  background: linear-gradient(140deg, #583128, #3d212c);
+}
+
+.phone .info h1 {
+  color: var(--cream);
+}
+
+.phone .info > p:not(.notice) {
+  color: var(--phone-muted);
+}
+
+.phone .info .small-btn {
+  justify-self: start;
+}
+
+.phone .phone-scene {
+  min-height: clamp(5.5rem, 18vh, 10rem);
+  border: 2px solid #8d975e;
+  border-radius: 0.74rem;
+  background-color: var(--phone-plum);
+  background-position: center;
+  background-size: cover;
+  box-shadow: 0 4px 0 var(--phone-outline), inset 0 0 1rem #12162f33;
+  animation: phone-scene-in 400ms ease-out both;
+}
+
+.phone .phone-scene-graves {
+  min-height: clamp(8rem, 24vh, 13rem);
+  background-image: url('/art/graves.webp');
+  background-position: center 31%;
+}
+
+.phone .phone-scene-morning {
+  background-image: url('/art/morning.webp');
+  background-position: center 56%;
+}
+
+.phone .phone-scene-parlour {
+  background-image: url('/art/parlour.webp');
+  background-position: center 59%;
+}
+
+.phone .phone-scene-cellar {
+  background-image: url('/art/cellar.webp');
+  background-position: center 46%;
+}
+
+.phone .choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.phone .choices button {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  min-height: 3.65rem;
+  padding: 0.3rem 0.35rem;
+  border: 2px solid #34251f;
+  border-radius: 0.58rem;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  background: var(--cream);
+  box-shadow: 0 2px 0 #130d16;
+  font-weight: 700;
+  text-align: left;
+  line-height: 1.2;
+  transition: background-color 160ms ease, box-shadow 160ms ease, transform 110ms ease;
+}
+
+.phone .choices button svg {
+  flex: 0 0 clamp(1.65rem, 8vw, 2.55rem);
+  width: clamp(1.65rem, 8vw, 2.55rem);
+  border: 1px solid #866345;
+  border-radius: 0.33rem;
+}
+
+.phone .choices button.chosen {
+  border-color: #2f251d;
+  background: var(--candle);
+  box-shadow: inset 0 0 0 1px #ffefba, 0 2px 0 #130d16;
+}
+
+.phone .choices button:active:not(:disabled) {
+  box-shadow: 0 0 0 #130d16;
+  transform: translateY(2px);
+}
+
+.phone .choices button:disabled {
+  border-color: #6f646f;
+  color: #d8c8d0;
+  background: #3a3043;
+}
+
+.phone .choice-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-left: auto;
+  border-radius: 50%;
+  color: var(--cream);
+  background: #233b2e;
+  font-size: 0.7rem;
+  animation: phone-stamp-in 230ms ease-out both;
+}
+
+.phone .who {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phone .who li {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto 1.15rem;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.6rem;
+  padding: 0.15rem 0.45rem;
+  border: 2px solid #34251f;
+  border-radius: 0.45rem;
+  color: var(--ink);
+  background: var(--cream);
+  font-size: 0.9rem;
+}
+
+.phone .who li.killers {
+  border-color: #743d39;
+  background: #f6b09a;
+}
+
+.phone .who li.out .who-name {
+  text-decoration: line-through;
+}
+
+.phone .who svg {
+  width: 2rem;
+  border-radius: 0.24rem;
+}
+
+.phone .who-name {
+  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+
+.phone .who-role {
+  white-space: nowrap;
+}
+
+.phone .role-peek {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.35rem;
+  min-height: 4.1rem;
+  margin-top: auto;
+  padding: 0.8rem 1rem;
+  border: 2px solid #38251d;
+  border-radius: 0.78rem;
+  color: var(--ink);
+  background: var(--cream);
+  box-shadow: 0 4px 0 var(--phone-outline), 0 0.45rem 1rem #08050966;
+  text-align: center;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+.phone .role-peek.killers {
+  border-color: #683739;
+  background: #f4af9a;
+}
+
+.phone .role-peek.sealed {
+  grid-template-columns: auto minmax(0, 1fr);
+  justify-items: start;
+  align-items: center;
+  column-gap: 0.8rem;
+  border-color: #aa735c;
+  color: var(--cream);
+  background: linear-gradient(140deg, #603739, #3d2334 72%);
+}
+
+.phone .role-peek.sealed:not(.card-size) {
+  text-align: left;
+}
+
+.phone .role-peek.card-size {
+  min-height: clamp(15rem, 44dvh, 24rem);
+  margin-top: 0;
+  padding: 1.25rem;
+  animation: phone-panel-in 350ms ease-out both;
+}
+
+.phone .role-peek.card-size.sealed {
+  grid-template-columns: 1fr;
+  justify-items: center;
+  gap: 1.1rem;
+  background:
+    linear-gradient(35deg, #392238 49.3%, #9e675f 49.8% 50.3%, transparent 50.8%) left bottom / 51% 70% no-repeat,
+    linear-gradient(-35deg, #392238 49.3%, #9e675f 49.8% 50.3%, transparent 50.8%) right bottom / 51% 70% no-repeat,
+    radial-gradient(ellipse at 50% 28%, #994846, #572e3b 87%);
+}
+
+.phone .role-peek.card-size::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0.5rem;
+  border: 1px solid #703d32a6;
+  border-radius: 0.45rem;
+  pointer-events: none;
+  content: '';
+}
+
+.phone .role-peek.card-size.sealed::before {
+  border-color: #f0ac827a;
+  border-style: dashed;
+}
+
+.phone .role-seal {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  aspect-ratio: 1;
+  border: 2px solid #49212a;
+  border-radius: 46% 54% 47% 53% / 53% 46% 54% 47%;
+  color: #ffe6ab;
+  background: radial-gradient(circle at 40% 26%, #ce6c59, #8e393b 80%);
+  box-shadow: inset 0 2px 0 #ffc18fa8, 0 3px 0 #251421;
+  font: 750 1.45rem / 1 var(--gothic);
+  transform: rotate(-5deg);
+}
+
+.phone .card-size .role-seal {
+  width: 5.65rem;
+  border-width: 3px;
+  font-size: 3.2rem;
+}
+
+.phone .role-seal-mark {
+  display: grid;
+  place-items: center;
+  width: 76%;
+  aspect-ratio: 1;
+  border: 1px solid #f8b684b8;
+  border-radius: 50%;
+  text-shadow: 0 1px 0 #5c242c;
+}
+
+.phone .card-size .role-seal-mark {
+  border: 2px dashed #f8b684b8;
+  animation: phone-stamp-in 300ms ease-out both;
+}
+
+.phone .role-action {
+  font-weight: 700;
+}
+
+.phone .card-size .role-action {
+  font-family: var(--gothic);
+  font-size: clamp(1.5rem, 6vw, 2.25rem);
+  line-height: 1.06;
+}
+
+.phone .role-icon {
+  display: grid;
+  place-items: center;
+  width: 4.4rem;
+  aspect-ratio: 1;
+  margin-bottom: 0.3rem;
+  border: 2px solid #483328;
+  border-radius: 0.65rem;
+  overflow: hidden;
+  background: #ffdda2;
+  box-shadow: 0 3px 0 #8d5343;
+  font-size: 2rem;
+  line-height: 1;
+  animation: phone-stamp-in 230ms ease-out both;
+}
+
+.phone .role-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  object-fit: cover;
+}
+
+.phone .role-peek .news {
+  padding: 0.25em 0.5em;
+  border-radius: 0.25rem;
+  background: #fff2db;
+}
+
+.phone .role-peek .findings {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.phone .role-peek small {
+  max-width: 35ch;
+  font-size: 0.9rem;
+  font-weight: 550;
+}
+
+.phone .flag {
+  align-self: start;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--phone-line);
+  border-radius: 0.35rem;
+  color: var(--muted);
+  background: transparent;
+  font-size: 0.85rem;
+}
+
+.phone .flag-form,
+.phone .feedback {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  border: 1px solid var(--phone-line);
+  border-radius: 0.55rem;
+  background: var(--phone-panel);
+}
+
+.phone .feedback .face {
+  flex: 1;
+  min-height: 2.75rem;
+  padding: 0.1em;
+  border: 1px solid var(--phone-line);
+  border-radius: 0.35rem;
+  background: #0b1f1e;
+  font-size: 1.5rem;
+}
+
+.phone .feedback .face.chosen {
+  border-color: var(--candle);
+  background: #70412e;
+}
+
+.phone .feedback .small-btn {
+  justify-self: start;
+}
+
+@keyframes phone-panel-in {
+  from { opacity: 0; transform: translateY(0.55rem) scale(0.98); }
+  68% { opacity: 1; transform: translateY(-0.08rem) scale(1); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes phone-scene-in {
+  from { transform: translateY(0.15rem) rotate(-1deg); }
+  72% { transform: translateY(0) rotate(0.4deg); }
+  to { transform: translateY(0) rotate(0); }
+}
+
+@keyframes phone-stamp-in {
+  from { opacity: 0.45; transform: scale(0.8) rotate(-9deg); }
+  68% { opacity: 1; transform: scale(1.07) rotate(3deg); }
+  to { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+@keyframes phone-landscape-in {
+  from { transform: scale(1.05); }
+  to { transform: scale(1); }
+}

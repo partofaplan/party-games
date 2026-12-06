@@ -4,14 +4,15 @@ import { CODE_LENGTH, NAME_MAX, type StateMessage } from '../../server/src/proto
 import { AvatarEditor, type Cast } from './avatar.js';
 import { GameControls } from './GameControls.js';
 import { useRoom, type RoomConnection } from './net.js';
-import { OfflineBanner, Splash } from './ui.js';
+import { Brand, OfflineBanner, Splash } from './ui.js';
+import './phone.css';
 
 /** A guest's phone. */
 export function Play() {
   const room = useRoom('player');
   if (room.restoring) return <Splash>Finding your seat…</Splash>;
   return (
-    <div className="phone">
+    <main className="phone">
       <OfflineBanner online={room.online} />
       {!room.state ? (
         <JoinForm room={room} />
@@ -20,7 +21,7 @@ export function Play() {
       ) : (
         <GameControls msg={room.state} room={room} />
       )}
-    </div>
+    </main>
   );
 }
 
@@ -40,34 +41,41 @@ function JoinForm({ room }: { room: RoomConnection }) {
   }
 
   return (
-    <form className="join" onSubmit={submit}>
-      <div className="logo small">
-        Murder at <span>Mothwick Manor</span>
-      </div>
-      {room.notice && <p className="notice">{room.notice}</p>}
-      <label>
-        Room code
-        <input
-          className="code-input"
-          value={code}
-          onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, CODE_LENGTH))}
-          placeholder="ABCD"
-          autoCapitalize="characters"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          inputMode="text"
-        />
-      </label>
-      <label>
-        Your name
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX} placeholder="Your name…" autoComplete="off" />
-      </label>
-      {error && <p className="error">{error}</p>}
-      <button className="big" disabled={!ready}>
-        {busy ? 'Joining…' : 'Enter the manor'}
-      </button>
-    </form>
+    <article className="invitation">
+      <header className="invitation-cover">
+        <div className="invitation-landscape" aria-hidden="true" />
+        <div className="invitation-brand">
+          <Brand />
+          <p>Mothwick Manor</p>
+        </div>
+      </header>
+      <form className="join" onSubmit={submit}>
+        <h2>Take your seat</h2>
+        {room.notice && <p className="notice">{room.notice}</p>}
+        <label>
+          Room code from the TV
+          <input
+            className="code-input"
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, CODE_LENGTH))}
+            placeholder="ABCD"
+            autoCapitalize="characters"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            inputMode="text"
+          />
+        </label>
+        <label>
+          Your name
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX} placeholder="Name on the guest list" autoComplete="off" />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="big" disabled={!ready}>
+          {busy ? 'Joining…' : 'Enter the manor'}
+        </button>
+      </form>
+    </article>
   );
 }
 
@@ -86,11 +94,15 @@ function PhoneLobby({ msg, room: conn }: { msg: StateMessage; room: RoomConnecti
   }
 
   return (
-    <div className="panel">
-      <h1>You're in, {myName}!</h1>
-      <p>
-        Room <strong>{room.code}</strong> · {view.players.length} guest{view.players.length === 1 ? '' : 's'} so far.{isVip ? ' You joined first, so you start the game.' : ''} Here is how you look on the TV:
-      </p>
+    <div className="panel phone-lobby">
+      <header className="arrival-letter">
+        <div className="arrival-details">
+          <span>Room <strong>{room.code}</strong></span>
+          <span>{view.players.length} guest{view.players.length === 1 ? '' : 's'}</span>
+        </div>
+        <h1>Welcome, {myName}</h1>
+        <p>Your portrait appears on the TV.</p>
+      </header>
       {me && conn.avatars[me.id] && (
         <AvatarEditor key={me.id} initial={conn.avatars[me.id]!} taken={taken} onChange={(avatar) => act({ type: 'setAvatar', avatar })} />
       )}
@@ -106,7 +118,7 @@ function PhoneLobby({ msg, room: conn }: { msg: StateMessage; room: RoomConnecti
           <p className="hint">Waiting for the game to start…</p>
         )}
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       <button className="quiet" onClick={() => void act({ type: 'leave' })}>
         Leave
       </button>

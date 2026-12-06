@@ -5,9 +5,13 @@ import { audio, type Mood, type Sfx } from './audio.js';
 import { AvatarArt } from './avatar.js';
 import { CAUSES, HOST, pickLine, TUTORIAL } from './flavor.js';
 import { useCountdown, useElapsed, type RoomConnection } from './net.js';
-import { listNames, nameOf, nightNumber, ROLE_ICONS, ROLE_NAMES, roleLabel } from './ui.js';
+import { listNames, nameOf, nightNumber, RoleMark, ROLE_NAMES, roleLabel } from './ui.js';
 
 type Avatars = Record<PlayerId, Avatar>;
+type SceneArt = 'manor' | 'parlour' | 'morning' | 'cellar';
+
+const TUTORIAL_ART: SceneArt[] = ['manor', 'manor', 'parlour', 'cellar', 'parlour', 'morning'];
+
 interface SceneProps {
   msg: StateMessage;
   view: GameView;
@@ -34,38 +38,45 @@ export function Show({ msg, room }: { msg: StateMessage; room: RoomConnection })
   const bubbles = fresh.filter((line, i) => !fresh.slice(i + 1).some((later) => later.from === line.from)).slice(-2);
   const props: SceneProps = { msg, view, avatars: room.avatars, seed, bubbles, onCallVote: () => void room.act({ type: 'callVote' }) };
   const night = view.phase === 'NIGHT';
-  // While everyone is seated in the parlour, the row below only needs to hold the ghosts.
-  const seated = view.phase === 'PARLOUR' || view.phase === 'VOTE';
 
   const reveal = revealStage(view, msg.phaseDuration, elapsed);
   const slide = tutorialSlide(msg.phaseDuration, elapsed);
+  // While everyone is seated in the parlour, the row below only needs to hold the ghosts.
+  const seated = view.phase === 'PARLOUR' || view.phase === 'VOTE' || (view.phase === 'REVEAL' && reveal.stage === 'ballots');
   useSoundtrack(view, { seconds, elapsed, reveal, slide });
 
   let inSuspense: PlayerId | null = null;
   let scene: ReactNode;
   let line: string;
+  let art: SceneArt = 'manor';
   switch (view.phase) {
     case 'TUTORIAL':
+      art = TUTORIAL_ART[slide] ?? 'manor';
       line = pickLine(HOST.tutorial, seed);
       scene = <TutorialScene slide={slide} vip={msg.room.vipId ? nameOf(view, msg.room.vipId) : null} onSkip={() => void room.act({ type: 'skipTutorial' })} />;
       break;
     case 'ROLE_REVEAL':
+      art = 'parlour';
       line = pickLine(HOST.roles, seed);
       scene = <RoleRevealScene {...props} />;
       break;
     case 'MORNING':
+      art = 'morning';
       line = pickLine(view.lastNight?.murdered ? HOST.mourning : view.lastNight?.survived ? HOST.survived : HOST.quietFirstNight, seed);
       scene = <MorningScene {...props} />;
       break;
     case 'PARLOUR':
+      art = 'parlour';
       line = pickLine(HOST.parlour, seed);
       scene = <ParlourScene {...props} />;
       break;
     case 'VOTE':
+      art = 'parlour';
       line = pickLine(view.vote?.isRevote ? HOST.tie : HOST.vote, seed);
       scene = <VoteScene {...props} />;
       break;
     case 'REVEAL': {
+      art = reveal.stage === 'ballots' ? 'parlour' : 'cellar';
       const role = view.lastCellar?.role ?? 'guest';
       const verdicts: Record<Role, readonly string[]> = { killer: HOST.caughtKiller, mastermind: HOST.caughtMastermind, guest: HOST.wrongGuest, inspector: HOST.wrongInspector, doctor: HOST.wrongDoctor };
       line = pickLine(reveal.stage !== 'door' ? HOST.drumroll : verdicts[role], seed);
@@ -75,6 +86,7 @@ export function Show({ msg, room }: { msg: StateMessage; room: RoomConnection })
       break;
     }
     case 'END':
+      art = view.winner === 'guests' ? 'morning' : 'manor';
       line = pickLine(view.winner === 'guests' ? HOST.guestsWin : HOST.killersWin, seed);
       scene = <EndScene {...props} onPlayAgain={() => void room.act({ type: 'playAgain' })} />;
       break;
@@ -88,23 +100,23 @@ export function Show({ msg, room }: { msg: StateMessage; room: RoomConnection })
   const atLarge = (view.rules?.killers ?? 0) - caught;
 
   return (
-    <div className={`show ${night ? 'is-night' : ''}`}>
-      <header className="show-bar">
-        <span className="pill">{view.phase === 'TUTORIAL' ? 'How to play' : view.round < 1 ? 'Mothwick Manor' : `${night ? `Night ${nightNumber(view)}` : `Day ${view.round}`}`}</span>
-        <span className={`pill threat ${view.phase === 'TUTORIAL' || view.phase === 'END' ? 'hidden' : ''}`}>
-          🔪 {atLarge} Killer{atLarge === 1 ? '' : 's'} at large
+    <div className="tv-show" data-phase={view.phase.toLowerCase()}>
+      <div className="tv-show-backdrop" aria-hidden="true">
+        <div className="tv-show-painting" data-art={art} key={art} />
+        {night && <div className="tv-night-haze" />}
+      </div>
+      <header className="tv-show-bar">
+        <span className="tv-chapter">{view.phase === 'TUTORIAL' ? 'How to play' : view.round < 1 ? 'Mothwick Manor' : `${night ? `Night ${nightNumber(view)}` : `Day ${view.round}`}`}</span>
+        <span className={`tv-threat ${view.phase === 'TUTORIAL' || view.phase === 'END' ? 'is-hidden' : ''}`}>
+          {atLarge} Killer{atLarge === 1 ? '' : 's'} at large
         </span>
-        <span className={`pill clock ${seconds === null ? 'hidden' : seconds <= 5 ? 'hurry' : ''}`}>{seconds ?? 0}</span>
+        <span className={`tv-clock ${seconds === null ? 'is-hidden' : seconds <= 5 ? 'is-urgent' : ''}`} aria-label={seconds === null ? undefined : `${seconds} seconds remaining`}>{seconds ?? 0}<small>s</small></span>
       </header>
-      <p className="butler" key={line}>
-        <span className="butler-face" aria-hidden="true">
-          🤵
-        </span>
-        <span>
-          <strong>Graves, the butler</strong> “{line}”
-        </span>
+      <p className="tv-butler" key={line}>
+        <span className="tv-butler-portrait" aria-hidden="true" />
+        <span><strong>Graves, the butler</strong> “{line}”</span>
       </p>
-      <main className="scene" key={view.phase + (view.vote?.isRevote ? '-again' : '')}>
+      <main className="tv-scene" key={view.phase + (view.vote?.isRevote ? '-again' : '')}>
         {scene}
       </main>
       {view.phase !== 'END' && view.phase !== 'TUTORIAL' && (
@@ -198,10 +210,10 @@ function useSoundtrack(view: GameView, stage: { seconds: number | null; elapsed:
 
 function Guest({ player, avatar, tag, className = '' }: { player: PublicPlayer; avatar: Avatar | undefined; tag?: ReactNode; className?: string }) {
   return (
-    <div className={`guest ${className}`}>
+    <div className={`tv-guest ${className}`}>
       <AvatarArt avatar={avatar} />
-      <span className="guest-name">{player.name}</span>
-      {tag && <span className="guest-tag">{tag}</span>}
+      <span className="tv-guest-name" title={player.name}>{player.name}</span>
+      {tag && <span className="tv-guest-tag">{tag}</span>}
     </div>
   );
 }
@@ -218,9 +230,9 @@ function Shelf(props: { view: GameView; avatars: Avatars; connected: PlayerId[];
   const all: PublicPlayer[] = view.players.map((p) => (p.id === inSuspense ? { id: p.id, name: p.name, alive: true } : p));
   const players = ghostsOnly ? all.filter((p) => !p.alive) : all;
   return (
-    <footer className={`shelf ${ghostsOnly ? 'compact' : ''}`}>
+    <footer className={`tv-shelf ${ghostsOnly ? 'is-compact' : ''}`}>
       {players.map((p) => (
-        <Guest key={p.id} player={p} avatar={avatars[p.id]} className={`${p.alive ? '' : 'dead'} ${connected.includes(p.id) ? '' : 'away'}`} tag={!p.alive ? ghostTag(p) : undefined} />
+        <Guest key={p.id} player={p} avatar={avatars[p.id]} className={`${p.alive ? '' : 'is-dead'} ${connected.includes(p.id) ? '' : 'is-away'}`} tag={!p.alive ? ghostTag(p) : undefined} />
       ))}
     </footer>
   );
@@ -267,13 +279,18 @@ function Ring(props: {
   });
 
   return (
-    <svg className="ring" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="The guests around the parlour table">
+    <svg className="tv-ring" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="The guests around the parlour table">
       <defs>
-        <marker id="arrowhead" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+        <marker id="tv-ballot-arrowhead" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
           <path d="M0 0 L10 5 L0 10 Z" fill="context-stroke" />
         </marker>
+        <radialGradient id="tv-table-felt" cx="50%" cy="45%" r="56%">
+          <stop stopColor="#36554e" />
+          <stop offset="1" stopColor="#182928" />
+        </radialGradient>
       </defs>
-      <ellipse className="table-top" cx={W / 2} cy={H / 2 - 18} rx={W / 2 - size * 1.7} ry={H / 2 - size * 1.35} />
+      <ellipse className="tv-table-top" cx={W / 2} cy={H / 2 - 18} rx={W / 2 - size * 1.7} ry={H / 2 - size * 1.35} />
+      <ellipse className="tv-table-inlay" cx={W / 2} cy={H / 2 - 18} rx={W / 2 - size * 1.7 - 20} ry={H / 2 - size * 1.35 - 20} />
       {arrows.map(({ from, to }) => {
         const a = at.get(from);
         const b = at.get(to);
@@ -288,25 +305,26 @@ function Ring(props: {
         const mx = (a.x + b.x) / 2 - uy * bend;
         const my = (a.y + b.y) / 2 + ux * bend;
         const d = `M${a.x + ux * size * 0.5} ${a.y + uy * size * 0.5} Q${mx} ${my} ${b.x - ux * size * 0.58} ${b.y - uy * size * 0.58}`;
-        return <path key={`${from}>${to}`} className={`arrow ${props.arrowClass ?? ''}`} d={d} markerEnd="url(#arrowhead)" />;
+        return <path key={`${from}>${to}`} className={`tv-vote-arrow ${props.arrowClass ?? ''}`} d={d} markerEnd="url(#tv-ballot-arrowhead)" />;
       })}
       {players.map((p) => {
         const { x, y } = at.get(p.id)!;
         const count = counts?.get(p.id) ?? 0;
         return (
-          <g key={p.id} className={`seat ${dimmed.includes(p.id) ? 'dimmed' : ''}`}>
+          <g key={p.id} className={`tv-seat ${dimmed.includes(p.id) ? 'is-dimmed' : ''}`}>
             <AvatarArt avatar={avatars[p.id]} x={x - size / 2} y={y - size / 2} width={size} height={size} />
-            <text className="seat-name" x={x} y={y + size / 2 + 30} textAnchor="middle">
+            <rect className="tv-seat-frame" x={x - size / 2} y={y - size / 2} width={size} height={size} rx="4" />
+            <text className="tv-seat-name" x={x} y={y + size / 2 + 30} textAnchor="middle">
               {p.name}
             </text>
             {ticked.includes(p.id) && (
               <g transform={`translate(${x + size * 0.36} ${y - size * 0.36})`}>
-                <circle className="tick" r="26" />
-                <path d="M-11 0 L-3 9 L12 -9" className="tick-mark" />
+                <circle className="tv-vote-check" r="26" />
+                <path d="M-11 0 L-3 9 L12 -9" className="tv-vote-mark" />
               </g>
             )}
             {count > 0 && (
-              <g transform={`translate(${x - size * 0.36} ${y - size * 0.36})`} className="count">
+              <g transform={`translate(${x - size * 0.36} ${y - size * 0.36})`} className="tv-vote-count">
                 <circle r="30" />
                 <text textAnchor="middle" dy="12">
                   {count}
@@ -324,8 +342,8 @@ function Ring(props: {
         const y = seat.y + (H / 2 - 18 - seat.y) * 0.5;
         return (
           <foreignObject key={`${line.from}:${line.at}`} x={x - 210} y={y - 90} width="420" height="180">
-            <div className="bubble-box">
-              <p className="bubble">
+            <div className="tv-bubble-box">
+              <p className="tv-bubble">
                 <strong>{players.find((p) => p.id === line.from)?.name}:</strong> {line.text}
               </p>
             </div>
@@ -356,22 +374,20 @@ function tutorialSlide(duration: number | null, elapsed: number | null): number 
 function TutorialScene({ slide, vip, onSkip }: { slide: number; vip: string | null; onSkip: () => void }) {
   const page = TUTORIAL[slide]!;
   return (
-    <div className="scene-center tutorial">
-      <div className="card slide" key={slide}>
-        <div className="slide-icon" aria-hidden="true">
-          {page.icon}
-        </div>
+    <div className="tv-scene-center tv-tutorial">
+      <div className="tv-tutorial-page" key={slide}>
+        <p className="tv-eyebrow">Step {slide + 1} of {TUTORIAL.length}</p>
         <h1>{page.title}</h1>
         <p>{page.body}</p>
       </div>
-      <ol className="dots" aria-label={`Step ${slide + 1} of ${TUTORIAL.length}`}>
+      <ol className="tv-step-marks" aria-hidden="true">
         {TUTORIAL.map((t, i) => (
-          <li key={t.title} className={i === slide ? 'now' : i < slide ? 'done' : ''} />
+          <li key={t.title} className={i === slide ? 'is-current' : i < slide ? 'is-done' : ''} />
         ))}
       </ol>
-      <p className="skip">
+      <p className="tv-skip">
         <button className="small-btn" onClick={onSkip}>
-          Skip intro ▸
+          Skip intro
         </button>
         {vip && <span>{vip} can also skip it from their phone.</span>}
       </p>
@@ -386,42 +402,42 @@ function RoleRevealScene({ view }: SceneProps) {
   const killers = dealt.filter(isKillerRole).length;
   const guests = count('guest');
   return (
-    <div className="scene-center">
-      <div className="phone-wiggle" aria-hidden="true">
-        📱
+    <div className="tv-scene-center tv-role-scene">
+      <div className="tv-role-prop" aria-hidden="true">
+        <i /><i /><i />
       </div>
-      <h1>Check your phone!</h1>
-      <p>Hold the card to see your secret role. Don't let anyone peek. Tonight's cast:</p>
-      <ul className="rule-cards">
-        <li className="card killer">
+      <h1>Check your phone</h1>
+      <p>Hold the card to see your secret role. Don't let anyone peek.</p>
+      <ul className="tv-role-cards" aria-label="Tonight's cast">
+        <li className="tv-antagonist">
           <strong>
-            {ROLE_ICONS.killer} {killers} Killer{killers === 1 ? '' : 's'}
+            <RoleMark role="killer" /> {killers} Killer{killers === 1 ? '' : 's'}
           </strong>
           {count('mastermind') ? 'One is the Mastermind, who fools the Inspector.' : 'They murder one guest every night.'}
         </li>
         {count('inspector') > 0 && (
-          <li className="card">
-            <strong>{ROLE_ICONS.inspector} 1 Inspector</strong>Checks one person a night: Killer or not?
+          <li>
+            <strong><RoleMark role="inspector" /> 1 Inspector</strong>Checks one person a night: Killer or not?
           </li>
         )}
         {count('doctor') > 0 && (
-          <li className="card">
-            <strong>{ROLE_ICONS.doctor} 1 Doctor</strong>Keeps one person safe each night.
+          <li>
+            <strong><RoleMark role="doctor" /> 1 Doctor</strong>Keeps one person safe each night.
           </li>
         )}
-        <li className="card">
+        <li>
           <strong>
-            {ROLE_ICONS.guest} {guests} Guest{guests === 1 ? '' : 's'}
+            <RoleMark role="guest" /> {guests} Guest{guests === 1 ? '' : 's'}
           </strong>
           No powers. Just wits and a vote.
         </li>
         {rules?.opening === 'quiet' && (
-          <li className="card">
+          <li>
             <strong>🌙 Quiet first night</strong>Nobody is murdered tonight.
           </li>
         )}
         {rules?.opening === 'day' && (
-          <li className="card">
+          <li>
             <strong>☀️ Straight to the parlour</strong>No first night: the talking starts now.
           </li>
         )}
@@ -434,21 +450,16 @@ function NightScene({ view }: SceneProps) {
   const alive = view.players.filter((p) => p.alive).length;
   const ready = view.night?.ready.length ?? 0;
   return (
-    <div className="scene-center night">
-      <div className="moon" aria-hidden="true">
-        🌙
-      </div>
-      <h1>Night {nightNumber(view)} falls on Mothwick Manor</h1>
+    <div className="tv-scene-center tv-night-scene">
+      <h1>Night falls on Mothwick Manor</h1>
       <p>
-        Everybody: pick one guest on your phone. Eyes on your own screen.
+        Everyone, pick one guest on your phone. Eyes on your own screen.
         {view.night?.quiet && ' The first night is quiet: nobody will be murdered.'}
       </p>
-      <p className="ready">
-        <strong>
-          {ready} of {alive}
-        </strong>{' '}
-        guests are ready
-      </p>
+      <div className="tv-night-progress">
+        <p><strong>{ready} of {alive}</strong> guests are ready</p>
+        <progress value={ready} max={alive || 1} aria-label="Guests ready" />
+      </div>
     </div>
   );
 }
@@ -458,23 +469,20 @@ function MorningScene({ view, avatars, seed }: SceneProps) {
   const victim = view.players.find((p) => p.id === night?.murdered);
   if (!victim) {
     return (
-      <div className="scene-center">
-        <div className="big-emoji">{night?.survived ? '🩺' : '🌅'}</div>
+      <div className="tv-scene-center tv-morning-scene">
         <h1>Everyone survived the night</h1>
         <p>{night?.survived ? 'The Killers struck, but their victim survived. Somebody was watching over them.' : 'The Killers lay low on the first night. They will not do that again.'}</p>
       </div>
     );
   }
   return (
-    <div className="scene-center">
+    <div className="tv-scene-center tv-morning-scene">
       <h1>There has been a murder</h1>
-      <div className="obits">
-        <div className="card obit drop-in" style={{ animationDelay: '0.5s' }}>
-          <AvatarArt avatar={avatars[victim.id]} className="tipped" />
-          <p>
-            <strong>{victim.name}</strong> was {pickLine(CAUSES, seed + victim.id)}.{victim.role && <em className="obit-role"> They were {aRole(victim.role)}.</em>}
-          </p>
-        </div>
+      <div className="tv-obituary">
+        <AvatarArt avatar={avatars[victim.id]} />
+        <p>
+          <strong>{victim.name}</strong> was {pickLine(CAUSES, seed + victim.id)}.{victim.role && <em> They were {aRole(victim.role)}.</em>}
+        </p>
       </div>
     </div>
   );
@@ -483,13 +491,13 @@ function MorningScene({ view, avatars, seed }: SceneProps) {
 function ParlourScene({ view, avatars, bubbles, onCallVote }: SceneProps) {
   const alive = view.players.filter((p) => p.alive);
   return (
-    <div className="scene-ring">
-      <div className="ring-title">
+    <div className="tv-ring-scene">
+      <div className="tv-ring-heading">
         <h1>The Parlour</h1>
         <p>
           Who is the Killer? Phones down. Talk it out, out loud.{' '}
           <button className="small-btn" onClick={onCallVote}>
-            Call the vote ▸
+            Call the vote
           </button>
         </p>
       </div>
@@ -504,8 +512,8 @@ function VoteScene({ view, avatars }: SceneProps) {
   const candidates = vote?.candidates;
   const previous = vote?.isRevote ? toArrows(view.revealedBallots) : [];
   return (
-    <div className="scene-ring">
-      <div className="ring-title">
+    <div className="tv-ring-scene">
+      <div className="tv-ring-heading">
         <h1>{vote?.isRevote ? "It's a tie! Vote again" : 'Who goes in the cellar?'}</h1>
         <p>
           {vote?.isRevote
@@ -521,7 +529,7 @@ function VoteScene({ view, avatars }: SceneProps) {
         avatars={avatars}
         ticked={vote?.voted}
         arrows={previous}
-        arrowClass="faded"
+        arrowClass="is-previous"
         dimmed={candidates ? alive.filter((p) => !candidates.includes(p.id)).map((p) => p.id) : []}
       />
     </div>
@@ -548,11 +556,11 @@ function revealStage(view: GameView, duration: number | null, elapsed: number | 
 }
 
 const VERDICTS: Record<Role, string> = {
-  killer: '🔪 A KILLER!',
-  mastermind: '🎩 THE MASTERMIND!',
-  guest: '🕊️ An innocent Guest.',
-  inspector: '🔎 Innocent… and the Inspector!',
-  doctor: '🩺 Innocent… and the Doctor!',
+  killer: 'A Killer!',
+  mastermind: 'The Mastermind!',
+  guest: 'An innocent Guest.',
+  inspector: 'Innocent… and the Inspector!',
+  doctor: 'Innocent… and the Doctor!',
 };
 
 function RevealScene({ view, avatars, reveal }: SceneProps & { reveal: RevealStage }) {
@@ -562,10 +570,10 @@ function RevealScene({ view, avatars, reveal }: SceneProps & { reveal: RevealSta
     const seated = view.players.filter((p) => p.alive || p.id === accused.id);
     const latest = reveal.shown.at(-1);
     return (
-      <div className="scene-ring">
-        <div className="ring-title">
+      <div className="tv-ring-scene">
+        <div className="tv-ring-heading">
           <h1>The votes are in</h1>
-          <p className="ballot-line" key={latest?.from}>
+          <p className="tv-ballot-line" key={latest?.from}>
             {latest ? (
               <>
                 <strong>{nameOf(view, latest.from)}</strong> voted for <strong>{nameOf(view, latest.to)}</strong>
@@ -575,7 +583,7 @@ function RevealScene({ view, avatars, reveal }: SceneProps & { reveal: RevealSta
             )}
           </p>
         </div>
-        <Ring players={seated} avatars={avatars} arrows={reveal.shown} arrowClass="ballot" counts={tally(reveal.shown)} />
+        <Ring players={seated} avatars={avatars} arrows={reveal.shown} counts={tally(reveal.shown)} />
       </div>
     );
   }
@@ -583,18 +591,19 @@ function RevealScene({ view, avatars, reveal }: SceneProps & { reveal: RevealSta
   const guilty = isKillerRole(role);
   const open = reveal.stage === 'door';
   return (
-    <div className="scene-center">
+    <div className="tv-scene-center tv-cellar-scene">
       <h1>{accused.name} goes to the cellar</h1>
-      <div className={`cellar ${open ? 'open' : ''} ${reveal.stage === 'drumroll' ? 'rattle' : ''}`}>
-        <div className={`cellar-inside ${guilty ? 'killers' : ''}`}>
-          <AvatarArt avatar={avatars[accused.id]} />
-          {guilty && <span className="cellar-knife">{ROLE_ICONS[role]}</span>}
+      <div className="tv-cellar-picture" aria-hidden="true">
+        <div className={`tv-cellar-arch ${open ? 'is-open' : ''}`}>
+          <div className={`tv-cellar-passage ${open && guilty ? 'is-guilty' : ''}`}>
+            {open && <AvatarArt avatar={avatars[accused.id]} />}
+          </div>
+          <div className="tv-cellar-door" />
         </div>
-        <div className="cellar-door" />
       </div>
-      {reveal.stage === 'drumroll' && <p className="verdict">{reveal.coinFlip ? 'Still tied, so Graves flipped a coin. Now, their pockets…' : 'Graves is searching their pockets…'}</p>}
-      {open && <p className={`verdict pop-in ${guilty ? 'killer' : 'innocent'}`}>{VERDICTS[role]}</p>}
-      {open && guilty && <Confetti />}
+      {!open && <p className="tv-cellar-suspense">{reveal.coinFlip ? 'Still tied, so Graves flipped a coin. Now, their pockets…' : 'Graves is searching their pockets…'}</p>}
+      {open && <p className={`tv-cellar-verdict ${guilty ? 'is-guilty' : ''}`}>{VERDICTS[role]}</p>}
+      {open && guilty && <Sparks />}
     </div>
   );
 }
@@ -602,16 +611,16 @@ function RevealScene({ view, avatars, reveal }: SceneProps & { reveal: RevealSta
 function EndScene({ view, avatars, onPlayAgain }: SceneProps & { onPlayAgain: () => void }) {
   const guestsWon = view.winner === 'guests';
   return (
-    <div className="scene-center end">
-      <h1 className={guestsWon ? 'good' : 'killer'}>{guestsWon ? '🕯️ The Guests win!' : '🔪 The Killers win!'}</h1>
+    <div className={`tv-scene-center tv-finale ${guestsWon ? 'is-vindicated' : ''}`}>
+      <h1>{guestsWon ? 'The Guests win!' : 'The Killers win!'}</h1>
       <p>{view.endReason}</p>
-      <div className="cast">
+      <div className="tv-cast">
         {view.players.map((p) => (
           <Guest
             key={p.id}
             player={p}
             avatar={avatars[p.id]}
-            className={`${p.role && isKillerRole(p.role) ? 'was-killer' : 'was-guest'} ${p.alive ? '' : 'out'}`}
+            className={`${p.role && isKillerRole(p.role) ? 'was-killer' : ''} ${p.alive ? '' : 'is-dead'}`}
             tag={p.role ? roleLabel(p.role) : undefined}
           />
         ))}
@@ -619,26 +628,23 @@ function EndScene({ view, avatars, onPlayAgain }: SceneProps & { onPlayAgain: ()
       <button className="big" onClick={onPlayAgain}>
         Play again
       </button>
-      <Confetti />
+      <Sparks />
     </div>
   );
 }
 
-const CONFETTI_COLORS = ['var(--blood)', 'var(--ghost)', 'var(--candle)', 'var(--violet)', 'var(--poison)'];
-
 /** Purely decorative. */
-function Confetti() {
+function Sparks() {
   return (
-    <div className="confetti" aria-hidden="true">
-      {Array.from({ length: 40 }, (_, i) => (
+    <div className="tv-sparks" aria-hidden="true">
+      {Array.from({ length: 24 }, (_, i) => (
         <i
           key={i}
           style={{
             left: `${(i * 37) % 100}%`,
-            background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
-            animationDelay: `${(i % 10) * 0.18}s`,
-            animationDuration: `${2.4 + (i % 5) * 0.5}s`,
-            rotate: `${(i * 53) % 180}deg`,
+            top: `${45 + (i * 13) % 52}%`,
+            animationDelay: `${(i % 10) * 0.12}s`,
+            animationDuration: `${1.9 + (i % 5) * 0.3}s`,
           }}
         />
       ))}

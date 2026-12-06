@@ -1,6 +1,6 @@
-# Murder at Mothwick Manor 🕯️🔪
+# Good Evening, Murderers
 
-A party game for 6–16 players: the TV is the board, phones are the controllers. Lord Mothwick is dead, the doors are locked, and a few of the guests are secretly Killers. Every night the Killers murder someone. Every day the survivors argue it out, face to face, and vote one guest into the cellar. Full design: [docs/DESIGN.md](docs/DESIGN.md).
+A party game for 6–16 players: the TV is the board, phones are the controllers. Lord Mothwick is dead, the doors are locked, and a few of the guests are secretly Killers. Every night the Killers murder someone. Every day the survivors argue it out, face to face, and vote one guest into the cellar. See the [game design](docs/DESIGN.md) and [redesign handoff for Claude](docs/REDESIGN.md).
 
 It is a hidden-role game in the tradition of the parlour games Mafia and Werewolf, with two helpers on the Guests' side (an Inspector and a Doctor) and, at some table sizes, a Mastermind among the Killers. The phones only handle what has to be secret: roles, night picks and ballots. The game itself is the talking.
 
@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open the address Vite prints with `/host` on the end (for example `http://localhost:5173/host`) on the screen everyone can see. Phones on the same wifi scan the QR code, or go to the address shown and type the room code. The first guest to join can start the game from their phone once six are in. While they wait, guests pick a character from a menu of sixteen (one guest each) and draw its face; the character is only a costume, and secret roles are dealt at random when the game starts.
+Open the address Vite prints with `/host` on the end (for example `http://localhost:5173/host`) on the screen everyone can see. Phones on the same wifi scan the QR code, or go to the address shown and type the room code. The first guest to join can start the game from their phone once six are in. While they wait, guests pick one of sixteen illustrated characters and can draw a personal mark for their portrait. The character is a costume, and secret roles are dealt at random when the game starts.
 
 Before a room's first game the TV plays a one-minute how-to-play intro. Skip it from the TV or the first guest's phone, or untick **Explain the rules first** in the lobby.
 
@@ -58,4 +58,4 @@ Every game is recorded to `recordings/` (one `.jsonl` file per room, kept out of
 
 ## Status
 
-Built: the rules engine (night roles, the parlour, the cellar vote), the balance simulator, networking with a lobby, the TV and phone screens (drawn avatars, role card, night picks, read-out ballots, the cellar reveal), practice bots with gameplay recording, the how-to-play intro, and music and sound effects. Still to come: playtests with a full room of people, the optional AI host, awards and accessibility polish. The balance table, what the simulator found and the playtest log are in the design doc.
+Built: the rules engine (night roles, the parlour, the cellar vote), the balance simulator, networking with a lobby, the illustrated TV and phone screens, practice bots with gameplay recording, the how-to-play intro, and music and sound effects. Still to come: playtests with a full room of people, the optional AI host, awards and accessibility polish. The balance table, what the simulator found and the playtest log are in the design doc.

@@ -72,7 +72,7 @@ export async function startServer(opts: ServerOptions = {}) {
     if (req.url === '/healthz') return void res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     if (serveClient) return serveClient(req, res, () => void res.writeHead(404).end());
     res.writeHead(200, { 'content-type': 'text/plain' });
-    res.end('Murder at Mothwick Manor game server. Run `npm run dev` and open the address it prints.');
+    res.end('Good Evening, Murderers game server. Run `npm run dev` and open the address it prints.');
   });
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>(http, {

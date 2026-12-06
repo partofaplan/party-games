@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join as joinPath } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { io, type Socket } from 'socket.io-client';
-import { AVATAR_BODIES, type Avatar, type ClientAction, type ClientToServerEvents, type ServerToClientEvents, type StateMessage } from '../src/protocol.js';
+import { AVATAR_BODIES, NAME_MAX, type Avatar, type ClientAction, type ClientToServerEvents, type ServerToClientEvents, type StateMessage } from '../src/protocol.js';
 import { isKillerRole, MAX_PLAYERS, type GameConfig } from '../../engine/src/index.js';
+import { BOT_NAMES } from '../src/bots.js';
 import type { RecordedEvent } from '../src/recorder.js';
 import { oldRulesGames, parseRecording, renderGame, renderOverall, signals, summarize } from '../src/report.js';
 import { startServer } from '../src/server.js';
@@ -354,7 +355,7 @@ describe('avatars', () => {
     expect(new Set(players.map((p) => after[p.playerId]!.body)).size).toBe(3);
   });
 
-  it('has a character for every seat, bots included', async () => {
+  it('gives every bot its own character and the matching name', async () => {
     expect(AVATAR_BODIES.length).toBeGreaterThanOrEqual(MAX_PLAYERS);
     const { host } = await createRoom();
     await host.act({ type: 'addBots', count: 15 });
@@ -362,9 +363,26 @@ describe('avatars', () => {
     const fresh = await connect();
     const got = new Promise<Record<string, Avatar>>((resolve) => fresh.socket.once('avatars', resolve));
     await fresh.socket.emitWithAck('room:resume', { code: host.latest.room.code, token: host.token });
-    const all = Object.values(await got);
+    const avatars = await got;
+    const all = Object.values(avatars);
     expect(all).toHaveLength(MAX_PLAYERS);
     expect(new Set(all.map((a) => a.body)).size).toBe(MAX_PLAYERS);
+    for (const p of fresh.latest.view.players) expect(p.name).toBe(BOT_NAMES[avatars[p.id]!.body]);
+  });
+
+  it('keeps portrait names distinct from names guests already use', async () => {
+    const { host, code } = await createRoom();
+    const first = await join(code, 'sir reggie');
+    expect(await first.act({ type: 'setAvatar', avatar: { body: 'maid', face: [] } })).toEqual({ ok: true });
+    const second = await join(code, 'Sir Reggie 2');
+    expect(await second.act({ type: 'setAvatar', avatar: { body: 'cook', face: [] } })).toEqual({ ok: true });
+
+    expect(await host.act({ type: 'addBots', count: MAX_PLAYERS - 2 })).toEqual({ ok: true });
+    await host.until((h) => h.latest.room.bots.length === MAX_PLAYERS - 2);
+    const names = host.latest.view.players.map((p) => p.name);
+    expect(names).toEqual(expect.arrayContaining(['sir reggie', 'Sir Reggie 2', 'Sir Reggie 3']));
+    expect(new Set(names.map((name) => name.toLowerCase())).size).toBe(MAX_PLAYERS);
+    expect(names.every((name) => name.length <= NAME_MAX)).toBe(true);
   });
 
   it('rejects oversized or malformed drawings, and anything from the TV', async () => {

@@ -18,17 +18,30 @@ export const ROLE_NAMES: Record<Role, string> = { guest: 'Guest', inspector: 'In
 export const ROLE_ICONS: Record<Role, string> = { guest: '🕯️', inspector: '🔎', doctor: '🩺', killer: '🔪', mastermind: '🎩' };
 export const roleLabel = (role: Role): string => `${ROLE_ICONS[role]} ${ROLE_NAMES[role]}`;
 
+export function RoleMark({ role }: { role: Role }) {
+  return <img className="role-mark" src={`${import.meta.env.BASE_URL}art/roles/${role}.webp`} alt="" aria-hidden="true" />;
+}
+
+export function Brand({ className }: { className?: string }) {
+  return (
+    <h1 className={className ? `brand-title ${className}` : 'brand-title'}>
+      <span className="brand-kicker-line">Good Evening,</span>{' '}
+      <span className="brand-title-line">Murderers</span>
+    </h1>
+  );
+}
+
 export function Splash({ children }: { children: ReactNode }) {
   return (
     <div className="splash">
-      <div className="logo">
-        Murder at <span>Mothwick Manor</span>
+      <div className="splash-copy">
+        <Brand />
+        <p role="status">{children}</p>
       </div>
-      <p>{children}</p>
     </div>
   );
 }
 
 export function OfflineBanner({ online }: { online: boolean }) {
-  return online ? null : <div className="offline">Reconnecting…</div>;
+  return online ? null : <div className="offline" role="status">Reconnecting…</div>;
 }

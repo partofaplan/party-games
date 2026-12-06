@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useRef, useState, type PointerEvent, type SVGProps } from 'react';
 import {
   AVATAR_BODIES,
   FACE_MAX_POINTS,
@@ -7,11 +7,7 @@ import {
   type AvatarBody,
 } from '../../server/src/protocol.js';
 
-const INK = '#0b0720';
-const outline = { stroke: INK, strokeWidth: 4, strokeLinejoin: 'round', strokeLinecap: 'round' } as const;
-
-/** Where the drawn face sits: a square on the 120x120 canvas, the same for every guest. */
-const FACE_BOX = { x: 32, y: 48, s: 56 };
+import './avatar.css';
 
 /**
  * The cast: who each guest is pretending to be for the evening. A character is a costume and
@@ -57,197 +53,14 @@ export const BODY_BIOS: Record<AvatarBody, string> = {
   soprano: 'Was mid-aria at the time. Everybody heard.',
 };
 
-/** Candy-coloured on purpose: these are cartoon suspects, not portraits of anybody. */
-const LOOK: Record<AvatarBody, { skin: string; coat: string }> = {
-  gent: { skin: '#9fe8d2', coat: '#3a2d5c' },
-  duchess: { skin: '#ffd3a8', coat: '#8e6bff' },
-  sleuth: { skin: '#c9bcff', coat: '#b98050' },
-  maid: { skin: '#ffb3c7', coat: '#2a2152' },
-  medium: { skin: '#ffe08a', coat: '#ff4f6d' },
-  colonel: { skin: '#ff9f7a', coat: '#6b8f4e' },
-  heiress: { skin: '#a8e6ff', coat: '#ff7ab8' },
-  gardener: { skin: '#c5f08a', coat: '#4f7d8c' },
-  admiral: { skin: '#ffc4a3', coat: '#24407a' },
-  cook: { skin: '#d4f5b0', coat: '#f6efe0' },
-  vicar: { skin: '#ffd9e8', coat: '#2b2b3a' },
-  aviator: { skin: '#fff0a8', coat: '#7a5a3a' },
-  widow: { skin: '#dcd0ff', coat: '#1c1530' },
-  artist: { skin: '#ffcba4', coat: '#3d6fb5' },
-  baron: { skin: '#ffab8f', coat: '#7b1e3a' },
-  soprano: { skin: '#b5ecff', coat: '#d6336c' },
-};
-
-function Hat({ body }: { body: AvatarBody }): ReactNode {
-  switch (body) {
-    case 'gent':
-      return (
-        <>
-          <rect x="36" y="4" width="48" height="36" rx="5" fill="#3a2d5c" {...outline} />
-          <rect x="38" y="28" width="44" height="7" fill="#ff4f6d" />
-          <rect x="20" y="36" width="80" height="10" rx="5" fill="#3a2d5c" {...outline} />
-        </>
-      );
-    case 'duchess':
-      return (
-        <>
-          <ellipse cx="60" cy="27" rx="26" ry="17" fill="#8e6bff" {...outline} />
-          <ellipse cx="60" cy="40" rx="48" ry="11" fill="#a78bff" {...outline} />
-          <path d="M78 26 Q96 2 110 14 Q98 14 92 30" fill="#ff7ab8" {...outline} />
-        </>
-      );
-    case 'sleuth':
-      return (
-        <>
-          <path d="M26 46 Q24 12 60 12 Q96 12 94 46 Z" fill="#b98050" {...outline} />
-          <path d="M26 44 Q12 44 8 54 L32 50 Z M94 44 Q108 44 112 54 L88 50 Z" fill="#8f5f38" {...outline} />
-          <path d="M44 18 L40 44 M60 13 L60 45 M76 18 L80 44" stroke={INK} strokeWidth="2.5" opacity="0.35" />
-          <circle cx="60" cy="11" r="5" fill="#8f5f38" {...outline} />
-        </>
-      );
-    case 'maid':
-      return (
-        <>
-          <g fill="#fff8ec" {...outline}>
-            {[30, 45, 60, 75, 90].map((x) => (
-              <circle key={x} cx={x} cy={x === 60 ? 28 : x === 45 || x === 75 ? 31 : 37} r="11" />
-            ))}
-          </g>
-          <rect x="26" y="38" width="68" height="9" rx="4.5" fill="#2a2152" {...outline} />
-        </>
-      );
-    case 'medium':
-      return (
-        <>
-          <ellipse cx="60" cy="30" rx="42" ry="22" fill="#ff4f6d" {...outline} />
-          <path d="M24 34 Q60 6 96 34 M30 44 Q60 22 90 44" fill="none" stroke={INK} strokeWidth="2.5" opacity="0.4" />
-          <circle cx="60" cy="38" r="8" fill="#7df9c1" {...outline} />
-        </>
-      );
-    case 'colonel':
-      return (
-        <>
-          <path d="M24 44 Q22 8 60 8 Q98 8 96 44 Z" fill="#f1e3c0" {...outline} />
-          <rect x="14" y="39" width="92" height="10" rx="5" fill="#e0cfa3" {...outline} />
-          <circle cx="60" cy="8" r="5" fill="#ffc857" {...outline} />
-        </>
-      );
-    case 'heiress':
-      return (
-        <>
-          <path d="M20 78 Q14 20 60 20 Q106 20 100 78 Q96 46 60 44 Q24 46 20 78 Z" fill="#2a2152" {...outline} />
-          <rect x="26" y="36" width="68" height="8" rx="4" fill="#ffc857" {...outline} />
-          <path d="M84 36 Q88 10 104 8 Q100 24 92 38" fill="#7df9c1" {...outline} />
-        </>
-      );
-    case 'gardener':
-      return (
-        <>
-          <path d="M36 40 Q34 12 60 12 Q86 12 84 40 Z" fill="#ffd84d" {...outline} />
-          <ellipse cx="60" cy="41" rx="52" ry="11" fill="#ffe27a" {...outline} />
-          <path d="M37 33 Q60 40 83 33" fill="none" stroke="#6b8f4e" strokeWidth="6" />
-        </>
-      );
-    case 'admiral':
-      return (
-        <>
-          <path d="M6 46 Q22 2 60 8 Q98 2 114 46 Q60 28 6 46 Z" fill="#24407a" {...outline} />
-          <path d="M18 38 Q60 20 102 38" fill="none" stroke="#ffc857" strokeWidth="4" strokeLinecap="round" />
-          <circle cx="60" cy="19" r="6" fill="#ff4f6d" {...outline} />
-        </>
-      );
-    case 'cook':
-      return (
-        <>
-          <g fill="#fff8ec" {...outline}>
-            <circle cx="40" cy="20" r="15" />
-            <circle cx="80" cy="20" r="15" />
-            <circle cx="60" cy="14" r="17" />
-          </g>
-          <rect x="34" y="24" width="52" height="24" rx="4" fill="#fff8ec" {...outline} />
-          <path d="M47 29 L47 44 M60 29 L60 44 M73 29 L73 44" stroke={INK} strokeWidth="2.5" opacity="0.3" />
-        </>
-      );
-    case 'vicar':
-      return (
-        <>
-          <path d="M36 40 Q34 14 60 14 Q86 14 84 40 Z" fill="#2b2b3a" {...outline} />
-          <ellipse cx="60" cy="41" rx="50" ry="9" fill="#2b2b3a" {...outline} />
-          <rect x="49" y="106" width="22" height="9" rx="2" fill="#fff8ec" {...outline} />
-        </>
-      );
-    case 'aviator':
-      return (
-        <>
-          <path d="M21 80 Q14 16 60 16 Q106 16 99 80 Q96 48 60 46 Q24 48 21 80 Z" fill="#a8642f" {...outline} />
-          <path d="M52 32 L68 32" stroke={INK} strokeWidth="5" />
-          <circle cx="42" cy="32" r="11" fill="#a8e6ff" {...outline} />
-          <circle cx="78" cy="32" r="11" fill="#a8e6ff" {...outline} />
-        </>
-      );
-    case 'widow':
-      return (
-        <>
-          <path d="M30 44 L90 44 L88 66 Q60 76 32 66 Z" fill={INK} opacity="0.22" />
-          <path d="M34 50 L86 50 M33 58 L87 58 M44 44 L42 70 M60 44 L60 73 M76 44 L78 70" stroke={INK} strokeWidth="1.5" opacity="0.3" />
-          <rect x="34" y="18" width="52" height="26" rx="7" fill="#1c1530" {...outline} />
-          <circle cx="78" cy="22" r="8" fill="#ff4f6d" {...outline} />
-        </>
-      );
-    case 'artist':
-      return (
-        <>
-          <path d="M18 42 Q10 12 58 10 Q108 10 104 34 Q98 46 60 46 Q30 48 18 42 Z" fill="#1fb5a8" {...outline} />
-          <path d="M60 10 L64 2" stroke={INK} strokeWidth="5" strokeLinecap="round" />
-        </>
-      );
-    case 'baron':
-      return (
-        <>
-          <path d="M36 42 Q30 4 48 10 Q60 20 72 10 Q90 4 84 42 Z" fill="#c98a4b" {...outline} />
-          <path d="M4 34 Q18 48 60 44 Q102 48 116 34 Q110 54 60 52 Q10 54 4 34 Z" fill="#b5773c" {...outline} />
-          <path d="M38 34 Q60 41 82 34" fill="none" stroke="#2a2152" strokeWidth="5" />
-        </>
-      );
-    case 'soprano':
-      return (
-        <>
-          <path d="M32 34 Q8 32 6 4 Q22 18 42 20 Z" fill="#fff8ec" {...outline} />
-          <path d="M88 34 Q112 32 114 4 Q98 18 78 20 Z" fill="#fff8ec" {...outline} />
-          <path d="M26 46 Q24 12 60 12 Q96 12 94 46 Z" fill="#c9ccd6" {...outline} />
-          <rect x="24" y="38" width="72" height="9" rx="4.5" fill="#ffc857" {...outline} />
-        </>
-      );
-  }
-}
-
-function Body({ body }: { body: AvatarBody }): ReactNode {
-  const { skin, coat } = LOOK[body];
-  return (
-    <>
-      <path d="M18 124 Q18 100 44 97 L76 97 Q102 100 102 124 Z" fill={coat} {...outline} />
-      <ellipse cx="60" cy="74" rx="37" ry="38" fill={skin} {...outline} />
-      <Hat body={body} />
-    </>
-  );
-}
-
 function Face({ strokes }: { strokes: number[][] }) {
-  if (strokes.length === 0) {
-    return (
-      <g>
-        <circle cx="33" cy="40" r="6" fill={INK} />
-        <circle cx="67" cy="40" r="6" fill={INK} />
-        <path d="M34 62 Q50 80 66 62" fill="none" stroke={INK} strokeWidth="6" strokeLinecap="round" />
-      </g>
-    );
-  }
   return (
-    <g fill="none" stroke={INK} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
-      {strokes.map((s, i) => {
+    <g fill="none" stroke="#512c31" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+      {strokes.map((stroke, i) => {
         // A lone point still shows up as a dot, thanks to the round line caps.
-        const pts = s.length === 2 ? [...s, s[0]! + 0.01, s[1]!] : s;
-        const d = pts.reduce((acc, n, j) => acc + (j % 2 === 0 ? `${j === 0 ? 'M' : 'L'}${n}` : ` ${n} `), '');
-        return <path key={i} d={d} />;
+        const points = stroke.length === 2 ? [...stroke, stroke[0]! + 0.01, stroke[1]!] : stroke;
+        const path = points.reduce((d, n, j) => d + (j % 2 === 0 ? `${j === 0 ? 'M' : 'L'}${n}` : ` ${n} `), '');
+        return <path key={i} d={path} />;
       })}
     </g>
   );
@@ -255,15 +68,22 @@ function Face({ strokes }: { strokes: number[][] }) {
 
 const FALLBACK: Avatar = { body: 'gent', face: [] };
 
-/** A guest's character with their hand-drawn face. Works as a nested <svg> inside bigger drawings too. */
-export function AvatarArt({ avatar = FALLBACK, ...svg }: { avatar?: Avatar } & React.SVGProps<SVGSVGElement>) {
-  const box = FACE_BOX;
+/** The painted costume with the player's doodle. Also works as a nested SVG on the TV. */
+export function AvatarArt({ avatar = FALLBACK, ...svg }: { avatar?: Avatar } & SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 120 120" aria-hidden="true" {...svg}>
-      <Body body={avatar.body} />
-      <g transform={`translate(${box.x} ${box.y}) scale(${box.s / 100})`}>
-        <Face strokes={avatar.face} />
-      </g>
+      <rect width="120" height="120" fill="#241c22" />
+      <image href={`${import.meta.env.BASE_URL}art/cast/${avatar.body}.webp`} width="120" height="120" />
+      {avatar.face.length > 0 && (
+        <g transform="translate(71 71) rotate(6 22 22)">
+          <rect x="1" y="2" width="46" height="46" rx="4" fill="#150f14" opacity="0.7" />
+          <rect width="46" height="46" rx="4" fill="#e5c99b" stroke="#8d593c" strokeWidth="1" />
+          <rect x="3" y="3" width="40" height="40" rx="3" fill="none" stroke="#a67755" strokeWidth="0.7" />
+          <g transform="translate(6 6) scale(.34)">
+            <Face strokes={avatar.face} />
+          </g>
+        </g>
+      )}
     </svg>
   );
 }
@@ -281,7 +101,6 @@ export function AvatarEditor({ initial, taken, onChange }: { initial: Avatar; ta
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<number[] | null>(null);
   const liveRef = useRef<number[] | null>(null);
-  const box = FACE_BOX;
   const points = avatar.face.reduce((n, s) => n + s.length / 2, 0);
   const full = avatar.face.length >= FACE_MAX_STROKES || points >= FACE_MAX_POINTS - 2;
 
@@ -300,10 +119,11 @@ export function AvatarEditor({ initial, taken, onChange }: { initial: Avatar; ta
   /** Screen position -> the 0-100 face grid. */
   const toGrid = (e: PointerEvent<SVGSVGElement>): [number, number] => {
     const r = e.currentTarget.getBoundingClientRect();
-    const sx = ((e.clientX - r.left) / r.width) * 120;
-    const sy = ((e.clientY - r.top) / r.height) * 120;
     const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
-    return [clamp(((sx - box.x) / box.s) * 100), clamp(((sy - box.y) / box.s) * 100)];
+    return [
+      clamp(((e.clientX - r.left) / r.width) * 100),
+      clamp(((e.clientY - r.top) / r.height) * 100),
+    ];
   };
 
   const down = (e: PointerEvent<SVGSVGElement>) => {
@@ -329,40 +149,46 @@ export function AvatarEditor({ initial, taken, onChange }: { initial: Avatar; ta
     if (cur) commit({ ...avatar, face: [...avatar.face, cur] });
   };
 
+  const preview = live ? { ...avatar, face: [...avatar.face, live] } : avatar;
+
   return (
-    <div className="avatar-editor">
-      <svg
-        className="draw-pad"
-        viewBox="0 0 120 120"
-        role="img"
-        aria-label="Draw your face here"
-        onPointerDown={down}
-        onPointerMove={move}
-        onPointerUp={up}
-        onPointerCancel={up}
-      >
-        <Body body={avatar.body} />
-        <g transform={`translate(${box.x} ${box.y}) scale(${box.s / 100})`}>
-          <rect x="0" y="0" width="100" height="100" rx="12" fill="none" stroke={INK} strokeWidth="1.5" strokeDasharray="5 5" opacity="0.35" />
-          <Face strokes={live ? [...avatar.face, live] : avatar.face} />
-        </g>
-      </svg>
-      <p className="hint">{avatar.face.length || live ? 'Looking good.' : 'Draw your own face on it with your finger!'}</p>
-      <div className="row">
-        <button className="small-btn" disabled={avatar.face.length === 0} onClick={() => commit({ ...avatar, face: avatar.face.slice(0, -1) })}>
-          Undo
-        </button>
-        <button className="small-btn" disabled={avatar.face.length === 0} onClick={() => commit({ ...avatar, face: [] })}>
-          Start over
-        </button>
-      </div>
+    <section className="avatar-editor" aria-labelledby="character-heading">
       <div className="character-card">
-        <strong>You are {BODY_NAMES[avatar.body]}</strong>
-        <span>{BODY_BIOS[avatar.body]}</span>
+        <div className="character-portrait-spread">
+          <AvatarArt key={avatar.body} avatar={preview} className="character-portrait-preview" />
+          <svg
+            className="draw-pad"
+            viewBox="0 0 100 100"
+            role="img"
+            aria-label="Draw your face here"
+            onPointerDown={down}
+            onPointerMove={move}
+            onPointerUp={up}
+            onPointerCancel={up}
+          >
+            <rect x="4" y="4" width="92" height="92" rx="3" fill="none" stroke="#8d593c" strokeWidth=".6" />
+            <Face strokes={preview.face} />
+          </svg>
+        </div>
+        <div className="character-details">
+          <h2>{BODY_NAMES[avatar.body]}</h2>
+          <p>{BODY_BIOS[avatar.body]}</p>
+        </div>
+        <p className="character-sketch-hint">Draw a face to add it to your portrait.</p>
+        <div className="character-sketch-actions">
+          <button type="button" className="small-btn" disabled={!avatar.face.length} onClick={() => commit({ ...avatar, face: avatar.face.slice(0, -1) })}>
+            Undo
+          </button>
+          <button type="button" className="small-btn" disabled={!avatar.face.length} onClick={() => commit({ ...avatar, face: [] })}>
+            Clear drawing
+          </button>
+        </div>
       </div>
-      <h2 className="menu-title">Choose your character</h2>
-      <p className="hint">Only a costume: your secret role is still dealt at random.</p>
-      {error && <p className="error">{error}</p>}
+      <div className="character-menu-heading">
+        <h2 id="character-heading" className="menu-title">Choose your character</h2>
+        <p className="hint">Your secret role is dealt at random.</p>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
       <div className="character-menu" role="radiogroup" aria-label="Choose your character">
         {AVATAR_BODIES.map((body) => {
           const mine = avatar.body === body;
@@ -370,6 +196,7 @@ export function AvatarEditor({ initial, taken, onChange }: { initial: Avatar; ta
           return (
             <button
               key={body}
+              type="button"
               role="radio"
               aria-checked={mine}
               disabled={!!owner}
@@ -378,11 +205,11 @@ export function AvatarEditor({ initial, taken, onChange }: { initial: Avatar; ta
             >
               <AvatarArt avatar={owner ? owner.avatar : { body, face: mine ? avatar.face : [] }} />
               <span className="character-name">{BODY_NAMES[body]}</span>
-              <span className="character-who">{mine ? 'You' : owner ? owner.name : BODY_BIOS[body]}</span>
+              <span className="character-who">{mine ? 'Selected' : owner ? `Taken by ${owner.name}` : BODY_BIOS[body]}</span>
             </button>
           );
         })}
       </div>
-    </div>
+    </section>
   );
 }

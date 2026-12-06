@@ -13,12 +13,27 @@
  * do "hear" each other: each bot names a suspect to the table, and the rest lean that way.
  */
 import { isKillerRole, type Action, type Finding, type GameState, type GameView, type PlayerId, type Role } from '../../engine/src/index.js';
-import { AVATAR_BODIES, type Avatar, type ClientAction } from './protocol.js';
+import { AVATAR_BODIES, type Avatar, type AvatarBody, type ClientAction } from './protocol.js';
 
-export const BOT_NAMES = [
-  'Lady Plum', 'Sir Reggie', 'Mortimer', 'Agatha', 'Prof Wick', 'Ophelia', 'Barnaby', 'Miss Vane',
-  'Dr Crane', 'Winifred', 'Lord Fogg', 'Esme', 'Thaddeus', 'Cordelia', 'Monty', 'Hester',
-] as const;
+/** The practice cast is named for its portraits. Secret roles are dealt separately. */
+export const BOT_NAMES: Readonly<Record<AvatarBody, string>> = {
+  gent: 'Sir Reggie',
+  duchess: 'Lady Plum',
+  sleuth: 'Gus Briar',
+  maid: 'Aggie Dust',
+  medium: 'Madam Hex',
+  colonel: 'Col. Huff',
+  heiress: 'Miss Vane',
+  gardener: 'Bert Moss',
+  admiral: 'Adm. Brine',
+  cook: 'Mrs. Crumb',
+  vicar: 'Rev. Rook',
+  aviator: 'Pippa Prop',
+  widow: 'Widow Wren',
+  artist: 'Cleo Daub',
+  baron: 'Buck Crude',
+  soprano: 'Diva Forte',
+};
 
 /**
  * Kept in step with DEFAULT_BOTS in packages/sim/src/sim.ts, which is what the balance table

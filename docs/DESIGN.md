@@ -1,4 +1,4 @@
-# MURDER AT MOTHWICK MANOR 🕯️🔪 — Game Design
+# Good Evening, Murderers · Game Design
 
 ## Context
 An original party game in the style of Jackbox: the TV is the board and phones are the controllers. It is a hidden-role game in the tradition of the folk parlour games Mafia and Werewolf, set in a spooky manor and played for laughs. 6–16 players, about 10–30 minutes.
@@ -73,9 +73,9 @@ Every size also has one Inspector and one Doctor. "Bot games" are full games pla
 
 ## 6. Funny & Quirky Layer
 - **Host**: *Graves, the butler*, who narrates the evening with the weary calm of a man who has mopped up after worse.
-- **Characters**: in the lobby each player picks a character from a menu of sixteen, each with a one-line reputation (the Duchess: "Has outlived four husbands. Coincidence."), and **draws its face** on their phone. One guest per character, so everyone on the TV is told apart at a glance; there are as many characters as seats. A character is a costume only and has no bearing on the secret role, which is why the one in the deerstalker is the Gamekeeper and not a detective.
+- **Characters**: in the lobby each player picks one of sixteen illustrated characters with a one-line reputation (the Duchess: "Has outlived four husbands. Coincidence."). They can draw a personal mark that appears on their portrait. Each character is available to one guest, and costumes are independent of secret roles.
 - **Absurd flavor**: causes of death ("flattened by a chandelier that had been perfectly secure for 200 years"), and (planned) end-of-game awards. The private hunches plain Guests record at night are logged for exactly that: "sharpest nose".
-- **The reveal**: a rattling cellar door and a drumroll, then confetti and a stabbing-strings sting for a caught Killer, or a sad trombone for an innocent.
+- **The reveal**. A drumroll and a rattling cellar door precede the verdict. The door swings open on a portrait and role. A caught Killer gets a burst of sparks and a strings sting, and an innocent gets a sad trombone.
 
 ## 7. Sound
 All sound is synthesized in the browser with the Web Audio API (`packages/client/src/audio.ts`): there are no audio files to license or load. Only the TV makes sound.
@@ -94,11 +94,12 @@ The server calls `claude-haiku-5-5` with short timeouts (≤2.5s). If a call fai
 AI never judges game outcomes. Outcomes stay deterministic so the game stays fair and balanced.
 
 
-## 9. Visual Design: bright and spooky
-- **Palette**: moonlit night `#140f2d` (so colors pop on a TV); accents candle gold `#ffc857`, blood pink-red `#ff4f6d`, ghost mint `#7df9c1`, violet `#8e6bff`; poison green `#a3e635`; bone cream `#f6efe0` for cards.
-- **Style**: a gothic display face (Grenze Gotisch) for titles over chunky rounded type (Fredoka) for everything else, sticker-style cards with thick dark borders and offset drop shadows, bouncy animations, and confetti. Spooky like a cartoon haunted house, not like a horror film.
-- **TV**: big readable layouts, the manor on the horizon under a full moon, a fork of lightning at nightfall, and a row of guests showing everyone's state (alive, murdered, in the cellar).
-- **Phone**: one big action per screen, thumb-sized buttons. For secrecy, the role card is hold-to-reveal.
+## 9. Visual design
+
+- **Art direction**. The manor is a crooked, colorful cartoon stage, with hand-inked shapes and the texture of printed tabletop art. Fraunces is used for titles and Source Sans 3 for controls and game text.
+- **TV**. The lobby pairs the room code and QR with a painting of Mothwick Manor. Illustrated phase scenes frame the public action, from the parlour table to the cellar verdict. Atmospheric movement, ballot cues and the door opening follow the shared game state.
+- **Phone**. Players join through an illustrated invitation and use large controls to make picks and votes. A sealed role card reveals private information only while held. The costumes remain visible on both devices.
+- The [redesign handoff](REDESIGN.md) records the client changes and artwork inventory.
 
 
 ## 10. Tech Architecture

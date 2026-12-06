@@ -12,7 +12,7 @@ import {
   type Phase,
   type PlayerId,
 } from '../../engine/src/index.js';
-import { AVATAR_BODIES, REVEAL_BALLOT_SHARE, TUTORIAL_SLIDES, type Avatar, type ClientAction, type RoomInfo, type ServerToClientEvents, type StateMessage } from './protocol.js';
+import { AVATAR_BODIES, NAME_MAX, REVEAL_BALLOT_SHARE, TUTORIAL_SLIDES, type Avatar, type ClientAction, type RoomInfo, type ServerToClientEvents, type StateMessage } from './protocol.js';
 import { Bot, BOT_NAMES, botAvatar, BotTable, partnerPicks } from './bots.js';
 import type { RecordedEvent, Recorder } from './recorder.js';
 import { cleanName, toEngineAction } from './validate.js';
@@ -179,9 +179,14 @@ export class Room {
     if (this.state.phase !== 'LOBBY') throw new RoomError('Bots can only join before the game starts');
     if (this.state.players.length >= MAX_PLAYERS) throw new RoomError('The manor is full');
     for (let i = 0; i < count && this.state.players.length < MAX_PLAYERS; i++) {
-      const free = BOT_NAMES.filter((n) => !this.nameTaken(n));
-      const name = free[randomInt(free.length)] ?? `Bot ${this.bots.size + 1}`;
-      const id = this.seat(name, botAvatar(Math.random, this.freeBody()), true);
+      const body = this.freeBody();
+      const preferredName = BOT_NAMES[body];
+      let name = preferredName;
+      for (let number = 2; this.nameTaken(name); number++) {
+        const suffix = ` ${number}`;
+        name = preferredName.slice(0, NAME_MAX - suffix.length).trimEnd() + suffix;
+      }
+      const id = this.seat(name, botAvatar(Math.random, body), true);
       const who: Who = { role: 'player', id };
       const bot = new Bot(
         id,

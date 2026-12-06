@@ -16,7 +16,7 @@ export interface ServerOptions {
   port?: number;
   /** Override phase lengths, e.g. tiny values in tests. */
   timers?: Partial<Record<TimedPhase, number>>;
-  /** Where phones reach the game, e.g. https://bake.example.com. Defaults to the TV's own address. */
+  /** Where phones reach the game, e.g. https://manor.example.com. Defaults to the TV's own address. */
   publicUrl?: string;
   /** Built client to serve (packages/client/dist). Skipped if the folder doesn't exist. */
   clientDir?: string;
@@ -72,7 +72,7 @@ export async function startServer(opts: ServerOptions = {}) {
     if (req.url === '/healthz') return void res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     if (serveClient) return serveClient(req, res, () => void res.writeHead(404).end());
     res.writeHead(200, { 'content-type': 'text/plain' });
-    res.end('Great Bake Betrayal game server. Run `npm run dev` and open the address it prints.');
+    res.end('Murder at Mothwick Manor game server. Run `npm run dev` and open the address it prints.');
   });
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>(http, {

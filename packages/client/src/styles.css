@@ -655,7 +655,7 @@ input:focus-visible {
   padding: 0.05em 0.5em;
 }
 
-/* The parlour: guests in a ring, with arrows for pointed fingers and read-out ballots. */
+/* The parlour: guests in a ring, with arrows for read-out ballots. */
 .ring {
   width: 100%;
   height: 100%;

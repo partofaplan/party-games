@@ -42,6 +42,12 @@ function requireAlive(s: GameState, id: PlayerId): Player {
   return p;
 }
 
+function requireTarget(s: GameState, id: PlayerId): Player {
+  const p = player(s, id);
+  if (!p.alive) throw new GameError(`${p.name} is already out of the game`);
+  return p;
+}
+
 function random(s: GameState): number {
   const [v, next] = nextRandom(s.rng);
   s.rng = next;
@@ -262,7 +268,7 @@ function step(s: GameState, a: Action): void {
       expect(s, 'VOTE');
       const vote = s.vote!;
       requireAlive(s, a.by);
-      requireAlive(s, a.target);
+      requireTarget(s, a.target);
       if (a.by === a.target) throw new GameError("You can't vote for yourself");
       if (vote.candidates && !vote.candidates.includes(a.target)) throw new GameError('Not a re-vote candidate');
       vote.ballots[a.by] = a.target;
@@ -275,7 +281,7 @@ function step(s: GameState, a: Action): void {
       expect(s, 'NIGHT');
       const night = s.night!;
       const me = requireAlive(s, a.by);
-      const target = requireAlive(s, a.target);
+      const target = requireTarget(s, a.target);
       if (isKillerRole(me.role)) {
         if (isKillerRole(target.role)) throw new GameError("Killers can't target each other");
       } else if (me.role === 'doctor') {

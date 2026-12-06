@@ -3,7 +3,7 @@ import { isKillerRole, teamOf, type GameView, type PlayerId, type PublicPlayer, 
 import { NOTE_MAX, type Avatar, type ClientAction, type StateMessage } from '../../server/src/protocol.js';
 import { AvatarArt } from './avatar.js';
 import { useCountdown, type RoomConnection } from './net.js';
-import { listNames, nameOf, ROLE_ICONS, ROLE_NAMES, roleLabel } from './ui.js';
+import { listNames, nameOf, nightNumber, ROLE_ICONS, ROLE_NAMES, roleLabel } from './ui.js';
 
 type Avatars = Record<PlayerId, Avatar>;
 
@@ -24,7 +24,8 @@ export function GameControls({ msg, room }: { msg: StateMessage; room: RoomConne
   const avatars = room.avatars;
   // A room with practice bots in it is a playtest: phones can flag moments and rate the game.
   const playtest = msg.room.bots.length > 0;
-  const ghost = !me.alive && view.phase !== 'END';
+  // The guest being locked up watches the reveal with everybody else before turning ghost.
+  const ghost = !me.alive && view.phase !== 'END' && !(view.phase === 'REVEAL' && view.lastCellar?.id === me.id);
 
   return (
     <div className="panel">
@@ -33,7 +34,7 @@ export function GameControls({ msg, room }: { msg: StateMessage; room: RoomConne
           <AvatarArt avatar={avatars[me.id]} />
           {nameOf(view, me.id)}
         </span>
-        <span>{view.round < 1 ? 'Mothwick Manor' : `${view.phase === 'NIGHT' ? 'Night' : 'Day'} ${view.round}`}</span>
+        <span>{view.round < 1 ? 'Mothwick Manor' : `${view.phase === 'NIGHT' ? `Night ${nightNumber(view)}` : `Day ${view.round}`}`}</span>
         <span className="clock">{seconds === null ? '' : `${seconds}s`}</span>
       </header>
       {playtest && <FlagButton send={room.act} />}
@@ -193,7 +194,8 @@ function nightNews(view: GameView): string | null {
 function RolePeek({ view, big }: { view: GameView; big: boolean }) {
   const [showing, setShowing] = useState(false);
   const me = view.me!;
-  const partners = view.players.filter((p) => p.role && isKillerRole(p.role) && p.id !== me.id);
+  // Only for Killers: a caught Killer's role is public, and is nobody else's "fellow".
+  const partners = isKillerRole(me.role) ? view.players.filter((p) => p.role && isKillerRole(p.role) && p.id !== me.id) : [];
   const news = nightNews(view);
   const findings = (view.findings ?? []).filter((f) => !news || f.round !== view.round);
   const morning = view.phase === 'MORNING';
@@ -222,7 +224,7 @@ function RolePeek({ view, big }: { view: GameView; big: boolean }) {
             <small className="findings">
               {findings.map((f) => (
                 <span key={f.round}>
-                  Night {f.round}: {nameOf(view, f.target)} {f.killer ? 'is a KILLER' : 'is not a Killer'}
+                  Night {nightNumber(view, f.round)}: {nameOf(view, f.target)} {f.killer ? 'is a KILLER' : 'is not a Killer'}
                 </span>
               ))}
             </small>

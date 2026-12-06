@@ -58,7 +58,10 @@ export function viewFor(s: GameState, viewer: Viewer): GameView {
   const iKill = !!me && isKillerRole(me.role);
   const over = s.phase === 'END';
   const dealt = s.phase !== 'LOBBY';
-  const ghost = !!me && !me.alive;
+  // The guest just voted into the cellar is told nothing more until the room has watched the
+  // door open: their phone would otherwise show every role while the ballots are still being read.
+  const onTheStairs = s.phase === 'REVEAL' && s.lastCellar?.id === me?.id;
+  const ghost = !!me && !me.alive && !onTheStairs;
 
   const players: PublicPlayer[] = s.players.map((p) => {
     const roleKnown = over || !p.alive || ghost || p.id === me?.id || (iKill && isKillerRole(p.role));

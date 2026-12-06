@@ -5,7 +5,7 @@ import { audio, type Mood, type Sfx } from './audio.js';
 import { AvatarArt } from './avatar.js';
 import { CAUSES, HOST, pickLine, TUTORIAL } from './flavor.js';
 import { useCountdown, useElapsed, type RoomConnection } from './net.js';
-import { listNames, nameOf, ROLE_ICONS, ROLE_NAMES, roleLabel } from './ui.js';
+import { listNames, nameOf, nightNumber, ROLE_ICONS, ROLE_NAMES, roleLabel } from './ui.js';
 
 type Avatars = Record<PlayerId, Avatar>;
 interface SceneProps {
@@ -90,7 +90,7 @@ export function Show({ msg, room }: { msg: StateMessage; room: RoomConnection })
   return (
     <div className={`show ${night ? 'is-night' : ''}`}>
       <header className="show-bar">
-        <span className="pill">{view.phase === 'TUTORIAL' ? 'How to play' : view.round < 1 ? 'Mothwick Manor' : `${night ? 'Night' : 'Day'} ${view.round}`}</span>
+        <span className="pill">{view.phase === 'TUTORIAL' ? 'How to play' : view.round < 1 ? 'Mothwick Manor' : `${night ? `Night ${nightNumber(view)}` : `Day ${view.round}`}`}</span>
         <span className={`pill threat ${view.phase === 'TUTORIAL' || view.phase === 'END' ? 'hidden' : ''}`}>
           🔪 {atLarge} Killer{atLarge === 1 ? '' : 's'} at large
         </span>
@@ -438,7 +438,7 @@ function NightScene({ view }: SceneProps) {
       <div className="moon" aria-hidden="true">
         🌙
       </div>
-      <h1>Night {Math.max(view.round, 1)} falls on Mothwick Manor</h1>
+      <h1>Night {nightNumber(view)} falls on Mothwick Manor</h1>
       <p>
         Everybody: pick one guest on your phone. Eyes on your own screen.
         {view.night?.quiet && ' The first night is quiet: nobody will be murdered.'}

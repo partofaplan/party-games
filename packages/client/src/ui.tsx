@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react';
 import type { GameView, PlayerId, Role } from '../../engine/src/index.js';
 
+/** Which night this is. A table that opens with a day has had one night fewer than rounds. */
+export const nightNumber = (view: GameView, round = view.round): number => Math.max(1, round - (view.rules?.opening === 'day' ? 1 : 0));
+
 export const nameOf = (view: GameView, id: PlayerId | null | undefined): string =>
   view.players.find((p) => p.id === id)?.name ?? 'Someone';
 

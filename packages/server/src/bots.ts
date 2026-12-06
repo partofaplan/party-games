@@ -12,7 +12,7 @@
  * Bots cannot hear people, so nothing a person says or does in the parlour moves them. They
  * do "hear" each other: each bot names a suspect to the table, and the rest lean that way.
  */
-import { isKillerRole, type Finding, type GameView, type PlayerId, type Role } from '../../engine/src/index.js';
+import { isKillerRole, type Action, type Finding, type GameState, type GameView, type PlayerId, type Role } from '../../engine/src/index.js';
 import { AVATAR_BODIES, type Avatar, type ClientAction } from './protocol.js';
 
 export const BOT_NAMES = [
@@ -116,7 +116,8 @@ const LINES = {
   doctorPlea: ['Wait, wait. I am the Doctor. You need me breathing.', "I'm the Doctor! Who do you think has been keeping you alive?"],
 } as const;
 
-const fill = (line: string, name: string) => line.replace('{t}', name);
+// A function, so a name with `$&` in it is not read as a replacement pattern.
+const fill = (line: string, name: string) => line.replace('{t}', () => name);
 
 export interface BotTableDeps {
   say(from: PlayerId, text: string): void;
@@ -306,14 +307,30 @@ export class BotTable {
   }
 }
 
+/**
+ * A person playing a Killer stays in charge of the night. When they pick, Killer bots that
+ * have already picked switch to the same victim, and the room applies these picks ahead of
+ * the person's own. (A Killer bot that has not picked yet copies its partners when it does.)
+ *
+ * Bots must not simply wait for the person instead: every seat's "ready" shows on the TV, so
+ * a bot that held back would point straight at the Killers. And the switch cannot come after
+ * the person's pick, because that pick may end the night with the Killers still split.
+ */
+export function partnerPicks(state: GameState, by: PlayerId, target: PlayerId, isBot: (id: PlayerId) => boolean): Action[] {
+  const picks = state.night?.picks;
+  const me = state.players.find((p) => p.id === by);
+  if (state.phase !== 'NIGHT' || !picks || !me?.alive || !isKillerRole(me.role) || isBot(by)) return [];
+  return state.players
+    .filter((p) => p.alive && isKillerRole(p.role) && isBot(p.id) && picks[p.id] !== undefined && picks[p.id] !== target)
+    .map((p) => ({ type: 'nightPick', by: p.id, target }));
+}
+
 /** What a bot needs from the room it sits in. */
 export interface BotHost {
   act(action: ClientAction): void;
   say(text: string): void;
   /** Milliseconds until the current phase times out, if it is timed. */
   timeLeft(): number | null;
-  /** Bots defer to a human partner's night plan, so a person playing a Killer stays in charge. */
-  isBot(id: PlayerId): boolean;
   table: BotTable;
 }
 
@@ -340,7 +357,6 @@ export class Bot {
     if (view.phase === 'LOBBY') return this.reset();
     this.view = view;
     this.observe(view);
-    if (view.phase === 'NIGHT') this.followHuman(view);
     const moment = `${view.phase}:${view.round}:${view.vote?.isRevote ? 'again' : ''}`;
     if (moment === this.planned) return;
     this.planned = moment;
@@ -350,22 +366,6 @@ export class Bot {
 
   stop(): void {
     this.cancel();
-  }
-
-  /** A person playing a Killer stays in charge of the night: bots copy whatever they choose. */
-  private followHuman(view: GameView): void {
-    const me = view.me;
-    const picks = view.night?.killerPicks;
-    if (!me?.alive || !picks) return;
-    const theirs = Object.entries(picks).find(([id]) => id !== me.id && !this.host.isBot(id))?.[1];
-    if (!theirs || theirs === picks[me.id]) return;
-    if (!this.once(`follow:${view.round}:${theirs}`)) return;
-    const t = setTimeout(() => {
-      this.timers.delete(t);
-      this.host.act({ type: 'nightPick', target: theirs });
-    }, (800 + this.rand() * 1700) * this.speed);
-    t.unref();
-    this.timers.add(t);
   }
 
   private reset(): void {
@@ -532,11 +532,8 @@ export class Bot {
 
       case 'NIGHT': {
         if (!view.night) return;
-        const humanPartner = isKillerRole(me.role) && view.players.some((p) => p.alive && p.role && isKillerRole(p.role) && p.id !== me.id && !this.host.isBot(p.id));
-        // With a person among the Killers the bot waits for them (see followHuman), and only
-        // goes it alone if they leave it very late.
-        const [min, max] = humanPartner ? [999, 999] : [4, 13];
-        return this.later(min, max, (v) => {
+        // Everybody picks on the same clock, Killers included: see partnerPicks.
+        return this.later(4, 13, (v) => {
           if (!v.night || v.night.myPick) return;
           const target = this.nightPick(v);
           if (target) this.host.act({ type: 'nightPick', target });

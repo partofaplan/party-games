@@ -80,7 +80,7 @@ export interface RoomInfo {
 export interface StateMessage {
   room: RoomInfo;
   view: GameView;
-  /** Server clock (ms since epoch) when the current phase times out; null if untimed or secret. */
+  /** Server clock (ms since epoch) when the current phase times out; null if untimed. */
   deadline: number | null;
   /** How long the current phase lasts in total (ms), so screens can stage their animations. */
   phaseDuration: number | null;

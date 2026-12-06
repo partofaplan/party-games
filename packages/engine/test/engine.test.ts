@@ -340,6 +340,20 @@ describe('what each seat can see', () => {
     expect(viewFor(end, 'host').players.every((p) => p.role)).toBe(true);
   });
 
+  it('keeps the guest being locked up in the dark until the reveal is over', () => {
+    const s0 = started(8);
+    const accused = one(s0, 'guest');
+    const reveal = lockUp(night(s0, { victim: ids(s0, 'guest')[1]! }), accused);
+    expect(reveal.phase).toBe('REVEAL');
+    // Their phone must not list every role while the TV is still reading out ballots.
+    const stairs = viewFor(reveal, accused);
+    expect(stairs.me).toMatchObject({ alive: false });
+    expect(stairs.players.filter((p) => p.role && p.alive).map((p) => p.id)).toEqual([]);
+    const after = apply(reveal, { type: 'advance' });
+    expect(after.phase).toBe('NIGHT');
+    expect(viewFor(after, accused).players.every((p) => p.role)).toBe(true);
+  });
+
   it('makes the dealt roles public knowledge', () => {
     expect(viewFor(started(8), 'host').rules).toEqual(PLAIN);
     expect(viewFor(lobby(6), 'host').rules).toBeNull();

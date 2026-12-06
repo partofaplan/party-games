@@ -2,7 +2,7 @@
 
 A party game for 6–16 players: the TV is the board, phones are the controllers. Lord Mothwick is dead, the doors are locked, and a few of the guests are secretly Killers. Every night the Killers murder someone. Every day the survivors argue it out, face to face, and vote one guest into the cellar. Full design: [docs/DESIGN.md](docs/DESIGN.md).
 
-It is a hidden-role game in the tradition of the parlour games Mafia and Werewolf, with two helpers on the Guests' side (an Inspector and a Doctor) and, at the biggest table, a Mastermind among the Killers. The phones only handle what has to be secret: roles, night picks and ballots. The game itself is the talking.
+It is a hidden-role game in the tradition of the parlour games Mafia and Werewolf, with two helpers on the Guests' side (an Inspector and a Doctor) and, at some table sizes, a Mastermind among the Killers. The phones only handle what has to be secret: roles, night picks and ballots. The game itself is the talking.
 
 ## Run it
 
@@ -43,7 +43,7 @@ You can test the game alone: practice bots fill the empty seats.
 5. If anything is confusing, slow or unfair, tap **🚩 Flag this moment** on your phone. When the game ends, rate it.
 6. `npm run report` prints what happened in every recorded game, and a list of signals: where you ran out of time, what the game refused to let you do, how long you sat eliminated, and what you flagged.
 
-What bots can and can't do: bots are scaffolding for beta testing, since the real game is argued out loud and a bot cannot hear. A bot sees what a phone in its seat would see, plus what the server calls the bot table: a faint, noisy read of who came across as shifty in each discussion, and the role claims bots make to each other (an Inspector bot that finds a Killer says so, in a speech bubble on the TV, and the other bots mostly believe it). Both stand in for table talk, and both are tuned so that games full of bots are won by each side about half the time, like the balance simulator. Nothing a person says or does in the Parlour moves the bots: the discussion happens out loud, with no phone input, and they cannot hear your brilliant speech. So do not judge the game by whether the bots believed you.
+What bots can and can't do: bots are scaffolding for beta testing, since the real game is argued out loud and a bot cannot hear. A bot sees what a phone in its seat would see, plus what the server calls the bot table: a faint, noisy read of who came across as shifty in each discussion, and the role claims bots make to each other (an Inspector bot that finds a Killer says so, in a speech bubble on the TV, and the other bots mostly believe it). Both stand in for table talk, and both are tuned so that games full of bots are won by each side about half the time, like the balance simulator. Nothing a person says or does in the Parlour moves the bots: the discussion happens out loud, with no phone input, and they cannot hear your brilliant speech. So do not judge the game by whether the bots believed you. Bots are also more honest than people: a bot that claims to be the Inspector always is one.
 
 Every game is recorded to `recordings/` (one `.jsonl` file per room, kept out of git because it holds names and secret roles). Set `RECORDINGS=off` to stop recording, or `RECORDINGS=/some/folder` to move it.
 

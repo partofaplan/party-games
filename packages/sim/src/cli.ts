@@ -22,7 +22,7 @@ for (const key of Object.keys(bots) as (keyof BotParams)[]) {
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`.padStart(6);
 const yn = (b: boolean) => (b ? 'yes' : ' no');
 console.log(`bots: ${JSON.stringify(bots)}\n`);
-console.log('players  killers  inspector  doctor  mastermind  opening  guests-win  nights  killer-out-day-1  saves  found  inspector-murdered  misfires');
+console.log('players  killers  inspector  doctor  mastermind  opening  guests-win  rounds  killer-out-day-1  saves  found  inspector-murdered  misfires');
 for (let n = lo; n <= (hi ?? lo); n++) {
   const c = defaultConfig(n);
   const r = simulate(n, games, bots);

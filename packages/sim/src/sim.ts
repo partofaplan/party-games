@@ -61,7 +61,7 @@ export const DEFAULT_BOTS: BotParams = {
 
 export interface GameResult {
   winner: Team;
-  /** Nights played. */
+  /** Rounds played. A 'day' opening has no first night, so it has one night fewer than this. */
   rounds: number;
   /** The first cellar vote caught a Killer. */
   killerOutDay1: boolean;

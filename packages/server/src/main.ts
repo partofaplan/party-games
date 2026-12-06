@@ -12,5 +12,5 @@ const server = await startServer({
   clientDir: fileURLToPath(new URL('../../client/dist', import.meta.url)),
   ...(recordingsDir ? { recordingsDir } : {}),
 });
-console.log(`Great Bake Betrayal server listening on port ${server.port}`);
+console.log(`Murder at Mothwick Manor server listening on port ${server.port}`);
 console.log(recordingsDir ? `Recording gameplay to ${recordingsDir}` : 'Gameplay recording is off');

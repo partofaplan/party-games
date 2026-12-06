@@ -13,7 +13,7 @@ import {
   type PlayerId,
 } from '../../engine/src/index.js';
 import { AVATAR_BODIES, REVEAL_BALLOT_SHARE, TUTORIAL_SLIDES, type Avatar, type ClientAction, type RoomInfo, type ServerToClientEvents, type StateMessage } from './protocol.js';
-import { Bot, BOT_NAMES, botAvatar, BotTable } from './bots.js';
+import { Bot, BOT_NAMES, botAvatar, BotTable, partnerPicks } from './bots.js';
 import type { RecordedEvent, Recorder } from './recorder.js';
 import { cleanName, toEngineAction } from './validate.js';
 
@@ -195,7 +195,6 @@ export class Room {
           },
           say: (text) => this.say(id, text),
           timeLeft: () => (this.deadline === null ? null : this.deadline - Date.now()),
-          isBot: (other) => this.bots.has(other),
           table: this.botTable,
         },
         this.options.botSpeed ?? 1,
@@ -244,18 +243,21 @@ export class Room {
           this.tutorialShown = true;
           this.botTable.reset();
           try {
-            this.dispatch({ type: 'start', tutorial: action.tutorial ?? !before });
+            // Recorded before the first phase is, so the report files that phase under this game.
+            this.dispatch({ type: 'start', tutorial: action.tutorial ?? !before }, () =>
+              this.record({
+                t: 'start',
+                config: this.state.config!,
+                timers: this.timers,
+                players: this.state.players.map((p) => ({ id: p.id, name: p.name, bot: this.bots.has(p.id), role: p.role })),
+              }),
+            );
           } catch (err) {
             this.tutorialShown = before;
             throw err;
           }
         }
-        return this.record({
-          t: 'start',
-          config: this.state.config!,
-          timers: this.timers,
-          players: this.state.players.map((p) => ({ id: p.id, name: p.name, bot: this.bots.has(p.id), role: p.role })),
-        });
+        return;
 
       case 'addBots':
         this.requireManager(who, 'add bots');
@@ -313,7 +315,10 @@ export class Room {
         if (who.role !== 'player') throw new RoomError('Only guests can do that');
         const engineAction = toEngineAction(action, who.id);
         if (!engineAction) throw new RoomError('Unknown action');
-        return this.dispatch(engineAction);
+        const follow = engineAction.type === 'nightPick' ? partnerPicks(this.state, who.id, engineAction.target, (id) => this.bots.has(id)) : [];
+        // A pick the game would refuse is refused before any bot copies it.
+        if (follow.length) apply(this.state, engineAction);
+        return this.dispatch([...follow, engineAction]);
       }
     }
   }
@@ -347,10 +352,12 @@ export class Room {
     this.broadcast();
   }
 
-  private dispatch(action: Action): void {
+  /** Applies one action, or several as a single step: all of them or none. */
+  private dispatch(action: Action | Action[], applied?: () => void): void {
     const prev = this.timerKey();
-    this.state = apply(this.state, action);
+    this.state = [action].flat().reduce(apply, this.state);
     this.lastActivity = Date.now();
+    applied?.();
     this.afterChange(prev);
   }
 

@@ -482,13 +482,16 @@ describe('playtesting with bots', () => {
     expect(renderOverall([game!])).toContain('1 finished game');
   }, 20_000);
 
-  it('lets a room of only bots play itself out, and the first guest call the vote early', async () => {
+  it('lets a room of only bots play itself out, and refuses a vote called from the lobby', async () => {
     const { host } = await createRoom();
     await host.act({ type: 'addBots', count: 7 });
     expect(await host.act({ type: 'callVote' })).toMatchObject({ ok: false }); // not at the table yet
     await host.act({ type: 'start' });
     await host.until((h) => h.latest.view.phase === 'END', 15_000);
-    expect(summarize(recording())[0]).toMatchObject({ finished: true, bots: 7, humans: [] });
+    const [game] = summarize(recording());
+    expect(game).toMatchObject({ finished: true, bots: 7, humans: [] });
+    // The game's opening phase is filed under this game, not lost ahead of its start line.
+    expect(Object.keys(game!.phases)).toContain('TUTORIAL');
   }, 20_000);
 
   it('leaves out games recorded under the old rules instead of misreading them', () => {

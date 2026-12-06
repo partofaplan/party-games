@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { alivePlayers, apply, createGame, isKillerRole, viewFor, type GameConfig, type GameState, type PlayerId } from '../../engine/src/index.js';
-import { Bot, botAvatar, BotTable, BOT_PARAMS, type BotHost } from '../src/bots.js';
+import { Bot, botAvatar, BotTable, BOT_PARAMS, partnerPicks, type BotHost } from '../src/bots.js';
 import type { ClientAction } from '../src/protocol.js';
 import { cleanAvatar } from '../src/validate.js';
 
@@ -41,7 +41,7 @@ function tableFor(said: string[], humans: string[], killers: string[] = []): Bot
 }
 
 function hostFor(acts: ClientAction[], said: string[], humans: string[], table = tableFor(said, humans)): BotHost {
-  return { act: (a) => void acts.push(a), say: (t) => void said.push(t), timeLeft: () => 60_000, isBot: (id) => !humans.includes(id), table };
+  return { act: (a) => void acts.push(a), say: (t) => void said.push(t), timeLeft: () => 60_000, table };
 }
 
 describe('practice bots', () => {
@@ -79,19 +79,45 @@ describe('practice bots', () => {
     bot.stop();
   });
 
-  it('a Killer bot waits for a human partner and copies their pick', async () => {
+  it('a Killer bot with a person for a partner picks on the same clock as everyone else', async () => {
+    const { s, killers } = firstNight();
+    const [botId, partnerId] = killers as [string, string];
+    const acts: ClientAction[] = [];
+    const bot = new Bot(botId, hostFor(acts, [], [partnerId]), 0.001);
+    bot.onState(viewFor(s, botId));
+    await wait(40);
+    // Holding back for the person would show on the TV's "ready" count who the Killers are.
+    expect(acts).toHaveLength(1);
+    bot.stop();
+  });
+
+  it('a Killer bot that picks after its partner copies them', async () => {
     const { s, killers, guests } = firstNight();
     const [botId, partnerId] = killers as [string, string];
     const acts: ClientAction[] = [];
-    const bot = new Bot(botId, hostFor(acts, [], [partnerId]), 0.002);
-    bot.onState(viewFor(s, botId));
-    await wait(40);
-    // Going first would turn any disagreement into a coin flip, so it holds back.
-    expect(acts).toEqual([]);
+    const bot = new Bot(botId, hostFor(acts, [], [partnerId]), 0.001);
     bot.onState(viewFor(apply(s, { type: 'nightPick', by: partnerId, target: guests[2]! }), botId));
     await wait(40);
     expect(acts).toEqual([{ type: 'nightPick', target: guests[2] }]);
     bot.stop();
+  });
+
+  it("a Killer bot that already picked switches to a person's victim before their pick lands", () => {
+    const { s, killers, guests, inspector } = firstNight();
+    const [botId, partnerId] = killers as [string, string];
+    const isBot = (id: PlayerId) => id !== partnerId && id !== inspector;
+    // Nothing to switch until the bot has picked, and only a person who is a Killer is followed.
+    expect(partnerPicks(s, partnerId, guests[2]!, isBot)).toEqual([]);
+    let night = apply(s, { type: 'nightPick', by: botId, target: guests[0]! });
+    expect(partnerPicks(night, inspector, guests[2]!, isBot)).toEqual([]);
+    expect(partnerPicks(night, partnerId, guests[0]!, isBot)).toEqual([]);
+    const follow = partnerPicks(night, partnerId, guests[2]!, isBot);
+    expect(follow).toEqual([{ type: 'nightPick', by: botId, target: guests[2] }]);
+    // Everybody else is in, so the person's pick is the one that ends the night: no split, no coin.
+    for (const p of alivePlayers(night)) if (!killers.includes(p.id)) night = apply(night, { type: 'nightPick', by: p.id, target: p.id === guests[2] ? guests[1]! : p.role === 'doctor' ? guests[3]! : guests[2]! });
+    night = [...follow, { type: 'nightPick' as const, by: partnerId, target: guests[2]! }].reduce(apply, night);
+    expect(night.phase).toBe('MORNING');
+    expect(night.lastNight).toMatchObject({ attacked: guests[2] });
   });
 
   it('a Guest bot acts on what the table talk gave away', async () => {
@@ -163,7 +189,7 @@ describe('practice bots', () => {
     killer.stop();
   });
 
-  it('stays silent and still once it is a ghost, and forgets everything in the lobby', async () => {
+  it('stays silent and still once it is a ghost, and starts afresh after the lobby', async () => {
     const { s, killers } = firstNight();
     const acts: ClientAction[] = [];
     const bot = new Bot(killers[0]!, hostFor(acts, [], []), 0.001);
@@ -171,7 +197,14 @@ describe('practice bots', () => {
     bot.onState({ ...view, me: { ...view.me!, alive: false } });
     await wait(40);
     expect(acts).toEqual([]);
+    // Back in the lobby it drops whatever it had planned; a new game gets a fresh plan.
+    bot.onState(view);
     bot.onState(viewFor(createGame(1), 'host'));
+    await wait(40);
+    expect(acts).toEqual([]);
+    bot.onState(view);
+    await wait(40);
+    expect(acts).toHaveLength(1);
     bot.stop();
   });
 });

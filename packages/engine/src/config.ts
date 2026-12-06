@@ -24,7 +24,7 @@ export const MAX_PLAYERS = 16;
 type Balance = Pick<GameConfig, 'killers'> & Partial<GameConfig>;
 
 /**
- * Tuned with `npm run sweep` and checked with `npm run sim` (DEFAULT_BOTS, 4000 games each).
+ * Tuned with `npm run sweep` and checked with `npm run sim` (DEFAULT_BOTS, 8000 games each).
  * Every table has an Inspector, a Doctor and at least two Killers, so the game people learn
  * at six seats is the game they play at sixteen; the opening and the Mastermind do the
  * fine tuning. docs/DESIGN.md has the win rates.

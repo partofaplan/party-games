@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type { PlayerId } from '../../engine/src/index.js';
-import type { Ack, Avatar, ClientAction, ClientToServerEvents, ServerToClientEvents, StateMessage } from '../../server/src/protocol.js';
+import type { Ack, Avatar, ChatterLine, ClientAction, ClientToServerEvents, ServerToClientEvents, StateMessage } from '../../server/src/protocol.js';
 
 type GameSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 interface SavedSeat {
@@ -10,7 +10,7 @@ interface SavedSeat {
 }
 
 /**
- * `?seat=2` gives a tab its own saved seat, so one browser can hold several bakers while
+ * `?seat=2` gives a tab its own saved seat, so one browser can hold several guests while
  * testing. Real phones never need it.
  */
 const seatSuffix = new URLSearchParams(window.location.search).get('seat') ?? '';
@@ -36,8 +36,10 @@ export interface RoomConnection {
   online: boolean;
   /** Null until we are seated in a room. */
   state: StateMessage | null;
-  /** Every baker's pastry and drawn face. */
+  /** Every guest's character and drawn face. */
   avatars: Record<PlayerId, Avatar>;
+  /** The last few things practice bots said at the table, oldest first. */
+  chatter: ChatterLine[];
   /** Add to Date.now() to get the server's clock. */
   clockOffset: number;
   /** A message for the person holding the device: why they aren't in a room. */
@@ -58,6 +60,7 @@ export function useRoom(kind: 'host' | 'player'): RoomConnection {
   const [online, setOnline] = useState(false);
   const [state, setState] = useState<StateMessage | null>(null);
   const [avatars, setAvatars] = useState<Record<PlayerId, Avatar>>({});
+  const [chatter, setChatter] = useState<ChatterLine[]>([]);
   const [clockOffset, setClockOffset] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(() => kind === 'host' || storage(kind).load() !== null);
@@ -94,6 +97,7 @@ export function useRoom(kind: 'host' | 'player'): RoomConnection {
       setNotice(null);
     });
     socket.on('avatars', setAvatars);
+    socket.on('chatter', (line) => setChatter((lines) => [...lines.slice(-7), line]));
     socket.on('room:closed', (reason) => {
       store.clear();
       setState(null);
@@ -123,7 +127,7 @@ export function useRoom(kind: 'host' | 'player'): RoomConnection {
     return res.ok ? null : res.error;
   }, []);
 
-  return { online, state, avatars, clockOffset, notice, restoring, join, act };
+  return { online, state, avatars, chatter, clockOffset, notice, restoring, join, act };
 }
 
 /** Whole seconds left until the server's deadline, ticking; null when the phase is untimed. */

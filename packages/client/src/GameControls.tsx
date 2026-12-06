@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { GameView, PlayerId, PublicPlayer } from '../../engine/src/index.js';
-import type { Avatar, ClientAction, StateMessage } from '../../server/src/protocol.js';
+import { isKillerRole, teamOf, type GameView, type PlayerId, type PublicPlayer, type Role } from '../../engine/src/index.js';
+import { NOTE_MAX, type Avatar, type ClientAction, type StateMessage } from '../../server/src/protocol.js';
 import { AvatarArt } from './avatar.js';
 import { useCountdown, type RoomConnection } from './net.js';
-import { dough, listNames, nameOf } from './ui.js';
+import { listNames, nameOf, ROLE_ICONS, ROLE_NAMES, roleLabel } from './ui.js';
 
 type Avatars = Record<PlayerId, Avatar>;
 
-/** A baker's phone during the game: one clear job per screen, and the secret role a hold away. */
+/** A guest's phone during the game: one clear job per screen, and the secret role a hold away. */
 export function GameControls({ msg, room }: { msg: StateMessage; room: RoomConnection }) {
   const { view } = msg;
   const seconds = useCountdown(msg.deadline, room.clockOffset);
@@ -15,14 +15,16 @@ export function GameControls({ msg, room }: { msg: StateMessage; room: RoomConne
   // An error belongs to the moment it happened in; don't carry it into the next phase.
   useEffect(() => setError(null), [view.phase, view.round]);
   // A buzz in the pocket whenever the game moves on.
-  useEffect(() => void navigator.vibrate?.(view.phase === 'REVEAL' || view.phase === 'BREAKFAST' ? [60, 60, 120] : 40), [view.phase]);
+  useEffect(() => void navigator.vibrate?.(view.phase === 'REVEAL' || view.phase === 'MORNING' ? [60, 60, 120] : 40), [view.phase]);
   const me = view.me;
   if (!me) return null;
 
   const send = async (action: ClientAction) => setError(await room.act(action));
   const isVip = me.id === msg.room.vipId;
   const avatars = room.avatars;
-  const showRoleCard = view.phase === 'ROLE_REVEAL';
+  // A room with practice bots in it is a playtest: phones can flag moments and rate the game.
+  const playtest = msg.room.bots.length > 0;
+  const ghost = !me.alive && view.phase !== 'END';
 
   return (
     <div className="panel">
@@ -31,17 +33,113 @@ export function GameControls({ msg, room }: { msg: StateMessage; room: RoomConne
           <AvatarArt avatar={avatars[me.id]} />
           {nameOf(view, me.id)}
         </span>
-        <span>{view.finalTable ? 'Final Table' : `Round ${Math.max(view.round, 1)}`}</span>
+        <span>{view.round < 1 ? 'Mothwick Manor' : `${view.phase === 'NIGHT' ? 'Night' : 'Day'} ${view.round}`}</span>
         <span className="clock">{seconds === null ? '' : `${seconds}s`}</span>
       </header>
-      {!me.alive && view.phase !== 'END' ? (
-        <Info title="You're a Crumb now 🍪">You're out of the bake, but stay for the drama. Watch the TV.</Info>
+      {playtest && <FlagButton send={room.act} />}
+      {ghost ? (
+        <div className="info">
+          <h1>You're a ghost now 👻</h1>
+          <p>You can see everything now. Keep it to yourself: watch the TV, and no hints from beyond the grave.</p>
+          <WhoIsWho view={view} avatars={avatars} />
+        </div>
       ) : (
         <PhaseControls view={view} send={send} isVip={isVip} avatars={avatars} />
       )}
+      {playtest && view.phase === 'END' && <Feedback send={room.act} />}
       {error && <p className="error">{error}</p>}
-      <RolePeek view={view} big={showRoleCard} />
+      {view.phase !== 'TUTORIAL' && view.phase !== 'END' && !ghost && <RolePeek view={view} big={view.phase === 'ROLE_REVEAL'} />}
     </div>
+  );
+}
+
+/** Two taps, because one stray thumb would otherwise wipe the results off the TV for everyone. */
+function PlayAgain({ onConfirm }: { onConfirm: () => void }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <button className="small-btn" onClick={() => setAsking(true)}>
+        Play again…
+      </button>
+    );
+  }
+  return (
+    <button className="big" onClick={onConfirm}>
+      Back to the lobby, everyone
+    </button>
+  );
+}
+
+/** Playtesting: one tap to say "something was off just now", with an optional note. */
+function FlagButton({ send }: { send: RoomConnection['act'] }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState('');
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    if (!sent) return;
+    const t = setTimeout(() => setSent(false), 2500);
+    return () => clearTimeout(t);
+  }, [sent]);
+
+  if (!open) {
+    return (
+      <button className="flag" onClick={() => setOpen(true)}>
+        {sent ? '✓ Flagged, thanks!' : '🚩 Something off? Flag this moment'}
+      </button>
+    );
+  }
+  const submit = async () => {
+    await send({ type: 'flag', note });
+    setNote('');
+    setOpen(false);
+    setSent(true);
+  };
+  return (
+    <form
+      className="flag-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <input autoFocus value={note} onChange={(e) => setNote(e.target.value)} maxLength={NOTE_MAX} placeholder="What happened? (optional)" aria-label="What happened?" />
+      <div className="row">
+        <button className="small-btn">Send flag</button>
+        <button type="button" className="small-btn" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Playtesting: how did that game feel? */
+function Feedback({ send }: { send: RoomConnection['act'] }) {
+  const [rating, setRating] = useState<number | null>(null);
+  const [note, setNote] = useState('');
+  const [sent, setSent] = useState(false);
+  if (sent) return <p className="notice">Thanks! Your feedback is saved with the recording.</p>;
+  return (
+    <form
+      className="feedback"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (rating !== null && (await send({ type: 'feedback', rating, note })) === null) setSent(true);
+      }}
+    >
+      <p>How was that game?</p>
+      <div className="row" role="radiogroup" aria-label="Rate the game">
+        {['😡', '😐', '🙂', '🤩'].map((face, i) => (
+          <button key={face} type="button" role="radio" aria-checked={rating === i + 1} aria-label={`${i + 1} out of 4`} className={`face ${rating === i + 1 ? 'chosen' : ''}`} onClick={() => setRating(i + 1)}>
+            {face}
+          </button>
+        ))}
+      </div>
+      <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={NOTE_MAX} placeholder="Anything confusing, slow or unfair?" aria-label="Notes" />
+      <button className="small-btn" disabled={rating === null}>
+        Send feedback
+      </button>
+    </form>
   );
 }
 
@@ -54,41 +152,91 @@ function Info({ title, children }: { title: string; children?: ReactNode }) {
   );
 }
 
-/** Roles are only shown while a finger is held down, so a glance at your screen gives nothing away. */
+/** What each role does and how its side wins, in a sentence or two. */
+const ROLE_BRIEF: Record<Role, string> = {
+  guest: 'No special power, only your wits. Work out who the Killers are and vote every one of them into the cellar.',
+  inspector: 'Each night you look into one person and learn whether they are a Killer. You are on the Guests\' side: get every Killer into the cellar.',
+  doctor: 'Each night you watch over one person, and the Killers cannot murder them that night. You are on the Guests\' side: get every Killer into the cellar.',
+  killer: 'Each night you and your partners murder one guest. By day, act innocent. You win once the Killers are no longer outnumbered.',
+  mastermind: 'You are a Killer, and the Inspector will be told you are innocent. Murder by night, act innocent by day. You win once the Killers are no longer outnumbered.',
+};
+
+const ROLE_TITLE: Record<Role, string> = {
+  guest: 'You are an innocent GUEST',
+  inspector: 'You are the INSPECTOR',
+  doctor: 'You are the DOCTOR',
+  killer: 'You are a KILLER',
+  mastermind: 'You are the MASTERMIND',
+};
+
+/** What this phone privately learned from the night that has just ended, if anything. */
+function nightNews(view: GameView): string | null {
+  const me = view.me!;
+  const night = view.lastNight;
+  if (view.phase === 'NIGHT' || view.phase === 'ROLE_REVEAL' || !night || night.round !== view.round) return null;
+  if (me.role === 'inspector') {
+    const latest = view.findings?.find((f) => f.round === view.round);
+    if (!latest) return null;
+    const who = nameOf(view, latest.target);
+    if (latest.killer) return `Last night you learned: ${who} is a KILLER.`;
+    return `Last night you learned: ${who} is not a Killer${view.rules?.mastermind ? ' (unless they are the Mastermind)' : ''}.`;
+  }
+  if (me.role === 'doctor' && night.iSavedThem) return 'Your patient was attacked last night. You saved them!';
+  if (isKillerRole(me.role) && night.survived && night.attacked) return `${nameOf(view, night.attacked)} survived your attack. Somebody was watching over them.`;
+  return null;
+}
+
+/**
+ * Everything secret lives here and is only shown while a finger is held down, so a glance at
+ * your screen gives nothing away: your role, your partners, and whatever you learned at night.
+ */
 function RolePeek({ view, big }: { view: GameView; big: boolean }) {
   const [showing, setShowing] = useState(false);
   const me = view.me!;
-  const partners = view.players.filter((p) => p.role === 'badEgg' && p.id !== me.id && p.alive).map((p) => p.name);
-  const hold = { onPointerDown: () => setShowing(true), onPointerUp: () => setShowing(false), onPointerLeave: () => setShowing(false) };
+  const partners = view.players.filter((p) => p.role && isKillerRole(p.role) && p.id !== me.id);
+  const news = nightNews(view);
+  const findings = (view.findings ?? []).filter((f) => !news || f.round !== view.round);
+  const morning = view.phase === 'MORNING';
+  const hold = { onPointerDown: () => setShowing(true), onPointerUp: () => setShowing(false), onPointerLeave: () => setShowing(false), onPointerCancel: () => setShowing(false) };
   return (
-    <button className={`role-peek ${big ? 'card-size' : ''} ${showing ? me.role : ''}`} {...hold} onContextMenu={(e) => e.preventDefault()}>
+    <button className={`role-peek ${big ? 'card-size' : ''} ${showing ? teamOf(me.role) : ''}`} {...hold} onContextMenu={(e) => e.preventDefault()}>
       {!showing ? (
         <>
           {big && <span className="role-icon">🤫</span>}
-          <span>Hold to see your secret role</span>
-        </>
-      ) : me.role === 'badEgg' ? (
-        <>
-          {big && <span className="role-icon">🥚</span>}
-          <span>You are a BAD EGG</span>
-          {big && <small>Ruin the bakes, spoil the bakers, and don't get caught.</small>}
-          {partners.length > 0 && <small>Your fellow Bad Egg{partners.length === 1 ? '' : 's'}: {listNames(partners)}</small>}
+          <span>{morning ? 'Hold to see what you learned in the night' : big ? 'Hold to see your secret role' : 'Hold to see your secrets'}</span>
         </>
       ) : (
         <>
-          {big && <span className="role-icon">🍞</span>}
-          <span>You are a FAITHFUL baker</span>
-          {big && <small>Fill the pot, find the Bad Eggs, and banish them.</small>}
+          {big && <span className="role-icon">{ROLE_ICONS[me.role]}</span>}
+          <span>{ROLE_TITLE[me.role]}</span>
+          {big && <small>{ROLE_BRIEF[me.role]}</small>}
+          {partners.length > 0 && (
+            <small>
+              Your fellow Killer{partners.length === 1 ? '' : 's'}:{' '}
+              {listNames(partners.map((p) => `${p.name}${p.role === 'mastermind' ? ' (the Mastermind)' : ''}${p.alive ? '' : ' 👻'}`))}
+            </small>
+          )}
+          {news && <strong className="news">{news}</strong>}
+          {morning && !news && <small>You learned nothing in the night.{me.role === 'guest' ? ' Nobody expected you to.' : ''}</small>}
+          {findings.length > 0 && (
+            <small className="findings">
+              {findings.map((f) => (
+                <span key={f.round}>
+                  Night {f.round}: {nameOf(view, f.target)} {f.killer ? 'is a KILLER' : 'is not a Killer'}
+                </span>
+              ))}
+            </small>
+          )}
         </>
       )}
     </button>
   );
 }
 
-/** A tappable baker: their pastry face and their name. */
-function BakerButton({ player, avatars, chosen, onClick, extra }: { player: PublicPlayer; avatars: Avatars; chosen: boolean; onClick: () => void; extra?: string }) {
+/** A tappable guest: their face and their name. */
+function GuestButton({ player, avatars, chosen, onClick, extra, disabled }: { player: PublicPlayer; avatars: Avatars; chosen: boolean; onClick: () => void; extra?: string; disabled?: boolean }) {
   return (
-    <button className={chosen ? 'chosen' : ''} aria-pressed={chosen} onClick={onClick}>
+    <button className={chosen ? 'chosen' : ''} aria-pressed={chosen} disabled={disabled} onClick={onClick}>
       <AvatarArt avatar={avatars[player.id]} />
       <span>
         {player.name}
@@ -98,24 +246,19 @@ function BakerButton({ player, avatars, chosen, onClick, extra }: { player: Publ
   );
 }
 
-/**
- * At night every phone needs busy thumbs, or the room could spot the Bad Eggs by who is
- * tapping. So the Faithful get dough to knead. It does nothing. Don't tell them.
- */
-function Decoy() {
-  const [taps, setTaps] = useState(0);
-  const cheer = taps < 5 ? 'Tap to knead the dough.' : taps < 25 ? 'Lovely. Keep kneading.' : taps < 60 ? 'This dough has never been so kneaded.' : 'Chef is weeping with pride.';
+/** Every role the phone is allowed to know, in one compact list: for ghosts, and for everyone at the end. */
+function WhoIsWho({ view, avatars }: { view: GameView; avatars: Avatars }) {
   return (
-    <div className="info decoy">
-      <h1>Night falls 🌙</h1>
-      <p>Keep your eyes on your own phone, and keep your thumbs busy.</p>
-      <button className="dough-ball" style={{ scale: String(1 + (taps % 6) * 0.03) }} onClick={() => setTaps((n) => n + 1)} aria-label="Knead the dough">
-        🫓
-      </button>
-      <p className="hint">
-        {cheer} {taps > 0 && <strong>{taps}</strong>}
-      </p>
-    </div>
+    <ul className="who">
+      {view.players.map((p) => (
+        <li key={p.id} className={`${p.role && isKillerRole(p.role) ? 'killers' : ''} ${p.alive ? '' : 'out'}`}>
+          <AvatarArt avatar={avatars[p.id]} />
+          <span className="who-name">{p.name}</span>
+          <span className="who-role">{p.role ? roleLabel(p.role) : '?'}</span>
+          <span className="who-fate">{p.alive ? '' : p.eliminatedBy === 'murdered' ? '💀' : '🔒'}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -124,83 +267,41 @@ function PhaseControls({ view, send, isVip, avatars }: { view: GameView; send: (
   const name = (id: PlayerId | null | undefined) => nameOf(view, id);
   const alive = view.players.filter((p) => p.alive);
   const others = alive.filter((p) => p.id !== me.id);
-  const { pantry, vote, night } = view;
+  const { vote } = view;
 
   switch (view.phase) {
     case 'ROLE_REVEAL':
       return <Info title="Your secret role is ready">Hold the card to peek. Don't let anyone see!</Info>;
 
-    case 'BREAKFAST':
-      return <Info title="Breakfast">Look at the TV to see who made it through the night.</Info>;
-
-    case 'PANTRY_NOMINATE':
-      if (pantry?.headBaker !== me.id) return <Info title="Pantry Run">{name(pantry?.headBaker)} is picking the crew.</Info>;
-      return (
-        <PickSome
-          key={`crew-${view.round}`}
-          title={`You're Head Baker! Pick ${pantry.crewSize} for the pantry`}
-          players={alive}
-          avatars={avatars}
-          count={pantry.crewSize}
-          label="Send them in"
-          onSubmit={(crew) => send({ type: 'nominateCrew', crew })}
-        />
-      );
-
-    case 'PANTRY_BAKE':
-      if (!pantry?.crew.includes(me.id)) return <Info title="The crew is baking">{listNames(pantry?.crew.map(name) ?? [])} are in the pantry.</Info>;
-      if (pantry.mySubmission) return <Info title="Ingredient added">Waiting for the rest of the crew…</Info>;
+    case 'TUTORIAL':
       return (
         <div className="info">
-          <h1>Add your ingredient</h1>
-          <p>Nobody will see what you chose, only how much salt went in.</p>
-          <button className="big" onClick={() => send({ type: 'addIngredient', ingredient: 'sugar' })}>
-            🍬 Sugar
-          </button>
-          {me.role === 'badEgg' && (
-            <button className="big sour" onClick={() => send({ type: 'addIngredient', ingredient: 'salt' })}>
-              🧂 Salt (ruin the bake)
+          <h1>How to play</h1>
+          <p>Watch the TV: Graves the butler is explaining the evening. It takes under a minute.</p>
+          {isVip && (
+            <button className="small-btn" onClick={() => send({ type: 'skipTutorial' })}>
+              Everyone knows how to play: skip ▸
             </button>
           )}
         </div>
       );
 
-    case 'PANTRY_RESULT':
-      if (!pantry?.success) return <Info title="The bake is ruined">Somebody on the crew added salt…</Info>;
-      return (
-        <div className="info">
-          <h1>A perfect bake!</h1>
-          {pantry.shieldClaimedBy ? (
-            <p>{name(pantry.shieldClaimedBy)} took the Golden Whisk and can't be spoiled tonight.</p>
-          ) : (
-            <>
-              <p>The Golden Whisk keeps you safe tonight, but it costs the pot {dough(view.rules?.shieldCost ?? 0)}.</p>
-              <button className="big" onClick={() => send({ type: 'claimShield' })}>
-                🥇 Grab the Golden Whisk
-              </button>
-            </>
-          )}
-        </div>
-      );
+    case 'NIGHT':
+      return <NightControls view={view} send={send} avatars={avatars} />;
 
-    case 'TABLE': {
-      const pointing = view.points[me.id];
+    case 'MORNING':
+      return <Info title="Morning">Look at the TV to see who made it through the night. Then hold your card below: it shows anything you learned.</Info>;
+
+    case 'PARLOUR': {
       return (
         <div className="info">
-          <h1>{view.finalTable ? 'The Final Table' : 'Kitchen Table'}</h1>
-          <p>Talk it out. Point your whisk at whoever you suspect: the whole room sees it on the TV.</p>
-          <div className="choices">
-            {others.map((p) => (
-              <BakerButton
-                key={p.id}
-                player={p}
-                avatars={avatars}
-                chosen={pointing === p.id}
-                onClick={() => send({ type: 'point', target: pointing === p.id ? null : p.id })}
-              />
-            ))}
-          </div>
-          <p className="hint">{pointing ? `Pointing at ${name(pointing)}. Tap again to put the whisk down.` : 'Pointing is not voting. The real vote comes next.'}</p>
+          <h1>The Parlour</h1>
+          <p>Phones down. Talk it out, out loud: accuse, defend, bluff. The vote comes next.</p>
+          {isVip && (
+            <button className="small-btn" onClick={() => send({ type: 'callVote' })}>
+              Everyone's done talking: call the vote ▸
+            </button>
+          )}
         </div>
       );
     }
@@ -209,75 +310,32 @@ function PhaseControls({ view, send, isVip, avatars }: { view: GameView; send: (
       const options = others.filter((p) => !vote?.candidates || vote.candidates.includes(p.id));
       return (
         <div className="info">
-          <h1>{vote?.isRevote ? 'Tie! Vote again' : 'Who should be banished?'}</h1>
+          <h1>{vote?.isRevote ? 'Tie! Vote again' : 'Who goes in the cellar?'}</h1>
           <div className="choices">
             {options.map((p) => (
-              <BakerButton key={p.id} player={p} avatars={avatars} chosen={vote?.myBallot === p.id} onClick={() => send({ type: 'vote', target: p.id })} />
+              <GuestButton key={p.id} player={p} avatars={avatars} chosen={vote?.myBallot === p.id} onClick={() => send({ type: 'vote', target: p.id })} />
             ))}
           </div>
+          {options.length === 0 && <p className="hint">You are one of the tied, and there is nobody left for you to vote for. Sit tight.</p>}
           {vote?.myBallot && <p className="hint">Voted for {name(vote.myBallot)}. You can change it until everyone is in.</p>}
         </div>
       );
     }
 
     case 'REVEAL':
-      return <Info title="The votes are being read out">Watch the TV. The oven is about to open…</Info>;
-
-    case 'NIGHT':
-      if (!night) return <Decoy />;
-      return <NightControls key={`night-${view.round}`} view={view} send={send} avatars={avatars} />;
-
-    case 'RECRUIT_OFFER':
-      if (me.role === 'badEgg') return <Info title="The offer is made">Waiting for their answer…</Info>;
-      return (
-        <div className="info">
-          <h1>🥚 The Bad Eggs want you</h1>
-          <p>Join them and play for their side from now on. Refuse, and you'll be spoiled tonight.</p>
-          <button className="big sour" onClick={() => send({ type: 'recruitResponse', accept: true })}>
-            Join the Bad Eggs
-          </button>
-          <button className="big" onClick={() => send({ type: 'recruitResponse', accept: false })}>
-            Refuse (and be spoiled)
-          </button>
-        </div>
-      );
-
-    case 'FINAL_VOTE': {
-      const voted = view.finalVoted.includes(me.id);
-      return (
-        <div className="info">
-          <h1>Serve the Cake?</h1>
-          <p>
-            Serve it only if you're sure every Bad Egg is gone: only bakers still at the table share the pot. It takes everyone to end the game. This
-            vote is secret.
-          </p>
-          <button className="big" onClick={() => send({ type: 'finalVote', choice: 'end' })}>
-            🍰 Serve the Cake
-          </button>
-          <button className="big sour" onClick={() => send({ type: 'finalVote', choice: 'continue' })}>
-            🔥 Keep Baking (banish again)
-          </button>
-          {voted && <p className="hint">Vote received. You can change it until everyone is in.</p>}
-        </div>
-      );
-    }
+      return <Info title="The votes are being read out">Watch the TV to see who is locked away, and what they were.</Info>;
 
     case 'END': {
-      const iWon = (view.winner === 'badEggs') === (me.role === 'badEgg');
+      const iWon = teamOf(me.role) === view.winner;
       return (
         <div className="info">
-          <h1>{iWon ? 'Your team wins! 🎉' : 'Your team loses 💀'}</h1>
+          <h1>{iWon ? 'Your side wins! 🎉' : 'Your side loses 💀'}</h1>
           <p>{view.endReason}</p>
-          {iWon && (
-            <p className="notice">
-              {view.payouts[me.id] !== undefined ? `You take home ${dough(view.payouts[me.id]!)}!` : 'No Dough for you, though: only bakers still at the table get a slice.'}
-            </p>
-          )}
-          {isVip && (
-            <button className="big" onClick={() => send({ type: 'playAgain' })}>
-              Play again
-            </button>
-          )}
+          <p className="notice">
+            You were {me.role === 'guest' || me.role === 'killer' ? 'a' : 'the'} {ROLE_NAMES[me.role]}. Here is everybody else:
+          </p>
+          <WhoIsWho view={view} avatars={avatars} />
+          {isVip && <PlayAgain onConfirm={() => send({ type: 'playAgain' })} />}
         </div>
       );
     }
@@ -287,92 +345,58 @@ function PhaseControls({ view, send, isVip, avatars }: { view: GameView; send: (
   }
 }
 
-/** Pick exactly `count` bakers, then confirm. */
-function PickSome(props: { title: string; players: PublicPlayer[]; avatars: Avatars; count: number; label: string; onSubmit: (ids: PlayerId[]) => void }) {
-  const [picked, setPicked] = useState<PlayerId[]>([]);
-  const toggle = (id: PlayerId) =>
-    setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : cur.length < props.count ? [...cur, id] : cur));
+/**
+ * At night every living guest picks one person, whatever their role, so the room cannot spot
+ * the Killers by who is tapping. The screens share one layout and one headline: only the
+ * small print says what the pick is for.
+ */
+function NightControls({ view, send, avatars }: { view: GameView; send: (a: ClientAction) => Promise<void>; avatars: Avatars }) {
+  const me = view.me!;
+  const night = view.night;
+  if (!night) return <Info title="Night falls 🌙">Eyes on your own phone.</Info>;
+  const alive = view.players.filter((p) => p.alive);
+  const killing = isKillerRole(me.role);
+  const canPickSelf = me.role === 'doctor' && !!view.rules?.doctorSelf;
+  const options = alive.filter((p) => p.id !== me.id || canPickSelf);
+  const blocked = (p: PublicPlayer) => (killing && !!p.role && isKillerRole(p.role)) || (me.role === 'doctor' && p.id === night.cantGuard);
+
+  const prompt =
+    me.role === 'inspector'
+      ? 'Who do you want to look into? You will have your answer in the morning.'
+      : me.role === 'doctor'
+        ? 'Who will you watch over tonight? The Killers cannot murder them.'
+        : !killing
+          ? 'Who do you suspect? Nobody sees this. It keeps every thumb busy.'
+          : night.quiet
+            ? 'No murder tonight: the first night is quiet. Tap anyone, just for show.'
+            : "Choose tonight's victim. Agree with your partners: if you split, it is a coin toss.";
+  const partnerPicks = Object.entries(night.killerPicks ?? {}).filter(([id]) => id !== me.id);
+
   return (
     <div className="info">
-      <h1>{props.title}</h1>
+      <h1>🌙 Pick one guest</h1>
+      <p>{prompt}</p>
       <div className="choices">
-        {props.players.map((p) => (
-          <BakerButton key={p.id} player={p} avatars={props.avatars} chosen={picked.includes(p.id)} onClick={() => toggle(p.id)} />
+        {options.map((p) => (
+          <GuestButton
+            key={p.id}
+            player={p}
+            avatars={avatars}
+            chosen={night.myPick === p.id}
+            disabled={blocked(p)}
+            extra={p.id === me.id ? ' (you)' : killing && p.role && isKillerRole(p.role) ? ' 🔪' : ''}
+            onClick={() => send({ type: 'nightPick', target: p.id })}
+          />
         ))}
       </div>
-      <button className="big" disabled={picked.length !== props.count} onClick={() => props.onSubmit(picked)}>
-        {props.label} ({picked.length}/{props.count})
-      </button>
-    </div>
-  );
-}
-
-type NightPlan = 'spoil' | 'recruit' | 'doubleSpoil';
-
-function NightControls({ view, send, avatars }: { view: GameView; send: (a: ClientAction) => Promise<void>; avatars: Avatars }) {
-  const [plan, setPlan] = useState<NightPlan>('spoil');
-  const me = view.me!;
-  const night = view.night!;
-  const targets = view.players.filter((p) => p.alive && p.role !== 'badEgg');
-  const mine = night.choices[me.id];
-  const partners = Object.entries(night.choices).filter(([id]) => id !== me.id);
-  const describe = (c: NonNullable<typeof mine>) =>
-    c.kind === 'doubleSpoil'
-      ? `Double Batch on ${listNames(c.targets.map((id) => nameOf(view, id)))}`
-      : `${c.kind === 'recruit' ? 'recruit' : 'spoil'} ${nameOf(view, c.target)}`;
-
-  return (
-    <div className="info">
-      <h1>🌙 The Bad Eggs strike</h1>
-      {(night.recruitAvailable || night.doubleBatchAvailable) && (
-        <div className="choices">
-          <button className={plan === 'spoil' ? 'chosen' : ''} onClick={() => setPlan('spoil')}>
-            Spoil one
-          </button>
-          {night.doubleBatchAvailable && (
-            <button className={plan === 'doubleSpoil' ? 'chosen' : ''} onClick={() => setPlan('doubleSpoil')}>
-              Double Batch (once per game)
-            </button>
-          )}
-          {night.recruitAvailable && (
-            <button className={plan === 'recruit' ? 'chosen' : ''} onClick={() => setPlan('recruit')}>
-              Recruit (once per game)
-            </button>
-          )}
-        </div>
-      )}
-      {plan === 'doubleSpoil' ? (
-        <PickSome
-          title="Spoil two bakers tonight"
-          players={targets}
-          avatars={avatars}
-          count={2}
-          label="Spoil both"
-          onSubmit={([first, second]) => first && second && send({ type: 'nightChoice', choice: { kind: 'doubleSpoil', targets: [first, second] } })}
-        />
-      ) : (
-        <>
-          <p>{plan === 'recruit' ? 'Who gets the offer? If they refuse, they are spoiled.' : 'Who gets spoiled tonight?'}</p>
-          <div className="choices">
-            {targets.map((p) => (
-              <BakerButton
-                key={p.id}
-                player={p}
-                avatars={avatars}
-                chosen={!!mine && mine.kind === plan && mine.target === p.id}
-                extra={p.shielded ? ' 🥇' : ''}
-                onClick={() => send({ type: 'nightChoice', choice: { kind: plan, target: p.id } })}
-              />
-            ))}
-          </div>
-        </>
-      )}
-      {mine && <p className="hint">Your pick: {describe(mine)}.</p>}
-      {partners.map(([id, c]) => (
-        <p key={id} className="hint">
-          {nameOf(view, id)} wants to {describe(c)}.
-        </p>
-      ))}
+      {me.role === 'doctor' && night.cantGuard && <p className="hint">You watched over {nameOf(view, night.cantGuard)} last night, so not them again.</p>}
+      <p className="hint">{night.myPick ? `Your pick: ${nameOf(view, night.myPick)}. You can change it until everyone is in.` : 'Everybody picks. The night ends when all the picks are in.'}</p>
+      {!night.quiet &&
+        partnerPicks.map(([id, target]) => (
+          <p key={id} className="hint">
+            {nameOf(view, id)} wants {nameOf(view, target)}.
+          </p>
+        ))}
     </div>
   );
 }

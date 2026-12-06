@@ -46,6 +46,14 @@
   cursor: crosshair;
 }
 
+.draw-pad-prompt {
+  fill: #62402f;
+  font-family: var(--gothic);
+  font-size: 10px;
+  font-style: italic;
+  pointer-events: none;
+}
+
 .character-details h2 {
   margin: 0;
   color: var(--candle);
@@ -129,7 +137,8 @@
   align-self: start;
   margin-inline: 0.2rem;
   font-family: var(--gothic);
-  font-size: 1.28rem;
+  /* Scaled down on the narrowest phones, where "Gamekeeper" would otherwise poke out of its card. */
+  font-size: clamp(1.05rem, 5.6vw, 1.28rem);
   font-weight: 700;
   line-height: 1.05;
 }
@@ -153,8 +162,19 @@
   font-weight: 700;
 }
 
+/* Somebody else's character: plainly out of reach, and still recognisable as theirs. */
+.avatar-editor .character-menu button.taken {
+  background: #1a151b;
+  border-style: dashed;
+  box-shadow: none;
+}
+
 .avatar-editor .character-menu button.taken svg {
-  filter: grayscale(0.55);
+  filter: grayscale(0.85) brightness(0.62);
+}
+
+.avatar-editor .character-menu button.taken .character-name {
+  color: #a8958c;
 }
 
 @media (hover: hover) {

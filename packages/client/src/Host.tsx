@@ -26,6 +26,10 @@ export function Host() {
   useEffect(() => {
     if (inLobby) audio.setMood('lobby');
   }, [inLobby]);
+  useEffect(() => {
+    // Fetched while the guests are still arriving, so no scene opens on a blank wall while its painting loads.
+    for (const art of ['parlour', 'morning', 'cellar', 'graves']) new Image().src = `${import.meta.env.BASE_URL}art/${art}.webp`;
+  }, []);
   if (!room.state) return <Splash>{room.notice ?? 'Lighting the candles…'}</Splash>;
   return (
     <div className="tv">

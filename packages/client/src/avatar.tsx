@@ -66,15 +66,16 @@ function Face({ strokes }: { strokes: number[][] }) {
   );
 }
 
-const FALLBACK: Avatar = { body: 'gent', face: [] };
-
-/** The painted costume with the player's doodle. Also works as a nested SVG on the TV. */
-export function AvatarArt({ avatar = FALLBACK, ...svg }: { avatar?: Avatar } & SVGProps<SVGSVGElement>) {
+/**
+ * The painted costume with the player's doodle. Also works as a nested SVG on the TV.
+ * Until a guest's look has arrived it is an empty frame: never somebody else's portrait.
+ */
+export function AvatarArt({ avatar, ...svg }: { avatar?: Avatar } & SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 120 120" aria-hidden="true" {...svg}>
       <rect width="120" height="120" fill="#241c22" />
-      <image href={`${import.meta.env.BASE_URL}art/cast/${avatar.body}.webp`} width="120" height="120" />
-      {avatar.face.length > 0 && (
+      {avatar && <image href={`${import.meta.env.BASE_URL}art/cast/${avatar.body}.webp`} width="120" height="120" />}
+      {avatar && avatar.face.length > 0 && (
         <g transform="translate(71 71) rotate(6 22 22)">
           <rect x="1" y="2" width="46" height="46" rx="4" fill="#150f14" opacity="0.7" />
           <rect width="46" height="46" rx="4" fill="#e5c99b" stroke="#8d593c" strokeWidth="1" />
@@ -167,6 +168,12 @@ export function AvatarEditor({ initial, taken, onChange }: { initial: Avatar; ta
             onPointerCancel={up}
           >
             <rect x="4" y="4" width="92" height="92" rx="3" fill="none" stroke="#8d593c" strokeWidth=".6" />
+            {preview.face.length === 0 && (
+              <text className="draw-pad-prompt" x="50" y="50" textAnchor="middle" aria-hidden="true">
+                <tspan x="50" dy="-0.3em">Draw a face</tspan>
+                <tspan x="50" dy="1.25em">here</tspan>
+              </text>
+            )}
             <Face strokes={preview.face} />
           </svg>
         </div>
@@ -174,7 +181,7 @@ export function AvatarEditor({ initial, taken, onChange }: { initial: Avatar; ta
           <h2>{BODY_NAMES[avatar.body]}</h2>
           <p>{BODY_BIOS[avatar.body]}</p>
         </div>
-        <p className="character-sketch-hint">Draw a face to add it to your portrait.</p>
+        <p className="character-sketch-hint">Your drawing is pinned to the corner of your portrait.</p>
         <div className="character-sketch-actions">
           <button type="button" className="small-btn" disabled={!avatar.face.length} onClick={() => commit({ ...avatar, face: avatar.face.slice(0, -1) })}>
             Undo

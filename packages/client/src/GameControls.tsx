@@ -3,7 +3,7 @@ import { isKillerRole, teamOf, type GameView, type PlayerId, type PublicPlayer, 
 import { NOTE_MAX, type Avatar, type ClientAction, type StateMessage } from '../../server/src/protocol.js';
 import { AvatarArt } from './avatar.js';
 import { useCountdown, type RoomConnection } from './net.js';
-import { listNames, nameOf, nightNumber, RoleMark, ROLE_NAMES, roleLabel } from './ui.js';
+import { listNames, nameOf, nightNumber, RoleMark, ROLE_NAMES, RoleTag } from './ui.js';
 
 type Avatars = Record<PlayerId, Avatar>;
 
@@ -224,7 +224,8 @@ function RolePeek({ view, big }: { view: GameView; big: boolean }) {
   return (
     <button
       type="button"
-      className={`role-peek${big ? ' card-size' : ''}${showing ? ` ${teamOf(me.role)}` : ' sealed'}`}
+      // One look for every role: a card that changed colour for Killers could be read from across the table.
+      className={`role-peek${big ? ' card-size' : ''}${showing ? '' : ' sealed'}`}
       onPointerDown={(e) => {
         if (e.isPrimary && e.button === 0) setShowing(true);
       }}
@@ -306,7 +307,7 @@ function WhoIsWho({ view, avatars }: { view: GameView; avatars: Avatars }) {
         <li key={p.id} className={`${p.role && isKillerRole(p.role) ? 'killers' : ''} ${p.alive ? '' : 'out'}`}>
           <AvatarArt avatar={avatars[p.id]} />
           <span className="who-name">{p.name}</span>
-          <span className="who-role">{p.role ? roleLabel(p.role) : '?'}</span>
+          <span className="who-role">{p.role ? <RoleTag role={p.role} /> : '?'}</span>
           <span className="who-fate">{p.alive ? '' : p.eliminatedBy === 'murdered' ? '💀' : '🔒'}</span>
         </li>
       ))}

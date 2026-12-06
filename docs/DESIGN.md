@@ -101,6 +101,15 @@ AI never judges game outcomes. Outcomes stay deterministic so the game stays fai
 - **Phone**. Players join through an illustrated invitation and use large controls to make picks and votes. A sealed role card reveals private information only while held. The costumes remain visible on both devices.
 - The [redesign handoff](REDESIGN.md) records the client changes and artwork inventory.
 
+Rules the screens are held to:
+
+- **The TV is read from across a room.** Its whole stage scales with the screen: on the TV page `1rem` is 1/45 of the height of a 16:9 screen (16px at 720p, 24px at 1080p, 48px at 4K), so every size keeps the proportions it has at 1280 × 720. Text the room needs to read is at least about 2% of the screen's height. A screen wider than 16:9 keeps the lobby's shape and centres it.
+- **The players come before the painting.** Where the room has to read portraits, names, ballots or a verdict (the parlour table, the vote, the cellar door, the credits) the backdrop is dimmed, and at the cellar blurred, so it never competes with them.
+- **Nothing on a phone tells a neighbour your role.** The held role card looks the same for every role apart from its words and token, and the sealed card is identical for everyone.
+- **One picture per role.** Wherever the room is told a role (the cast list, the guest row, the credits, the phone's who-is-who) it is the painted token and the role's name.
+- **States are visible.** A character somebody else has taken is greyed and outlined with dashes, not only labelled; a disabled control looks disabled; a chosen one carries a tick as well as a colour.
+- **Text meets a 4.5:1 contrast ratio** against its own card or panel, and focus is always outlined. Motion is decoration only: with reduced motion switched on nothing animates and the game is unchanged.
+
 
 ## 10. Tech Architecture
 TypeScript monorepo using npm workspaces:

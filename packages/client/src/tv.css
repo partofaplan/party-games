@@ -1,3 +1,13 @@
+/*
+ * The TV is read from across a room, so the whole stage scales with the screen instead of
+ * holding type at desktop sizes: 1rem is 1/45 of the height of a 16:9 screen (16px at 720p,
+ * 24px at 1080p, 48px at 4K), or 1/80 of the width on anything narrower than 16:9. Sizes
+ * below are tuned at 1280 × 720 and hold their proportions everywhere else.
+ */
+html[data-screen='tv'] {
+  font-size: clamp(10px, min(1.25vw, 2.2222vh), 6rem);
+}
+
 .tv {
   --tv-edge: clamp(1rem, 3.5vw, 4rem);
   --tv-frame: #986950;
@@ -7,7 +17,7 @@
 }
 
 .tv-eyebrow {
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   font-weight: 750;
   letter-spacing: 0.16em;
   line-height: 1.35;
@@ -21,7 +31,8 @@
   align-content: center;
   align-items: center;
   gap: clamp(1.75rem, 5vw, 6rem);
-  width: min(100%, 112rem);
+  /* A little wider than 16:9 at most: on an ultrawide screen the lobby keeps its shape and sits in the middle. */
+  width: min(100%, 90rem);
   min-height: 100dvh;
   margin-inline: auto;
   padding: var(--tv-edge) var(--tv-edge) max(3.5rem, var(--tv-edge));
@@ -61,13 +72,14 @@
 }
 
 .tv-join .tv-eyebrow {
-  color: #664337;
+  color: #57352b;
 }
 
 .tv-address {
   margin: 0.05em 0 0.38em;
-  font-size: clamp(1rem, 1.8vw, 1.55rem);
+  font-size: clamp(1.1rem, 2.1vw, 1.8rem);
   font-weight: 680;
+  line-height: 1.15;
   overflow-wrap: anywhere;
 }
 
@@ -116,6 +128,7 @@
   width: fit-content;
   min-height: 1.9rem;
   color: var(--cream);
+  font-size: 1.05rem;
   cursor: pointer;
 }
 
@@ -148,7 +161,8 @@
   isolation: isolate;
   overflow: hidden;
   min-height: 16rem;
-  height: clamp(16rem, 51dvh, 39rem);
+  /* Leaves a full house of sixteen portraits clear of the sound switches below. */
+  height: clamp(16rem, 47dvh, 39rem);
   margin: 0;
   background: #34252e;
   border: 3px solid var(--tv-frame);
@@ -271,12 +285,19 @@
   -webkit-line-clamp: 2;
 }
 
+.tv-guest-tag .role-mark {
+  width: 1.3em;
+  height: 1.3em;
+  margin-right: 0.15em;
+  vertical-align: -0.3em;
+}
+
 .tv-guest-tag {
   max-width: 100%;
   overflow: hidden;
   color: var(--muted);
-  font-size: clamp(0.67rem, 1vw, 0.95rem);
-  line-height: 1.05;
+  font-size: clamp(0.8rem, 1.15vw, 1rem);
+  line-height: 1.1;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -333,7 +354,7 @@
   left: 0.15rem;
   color: #261821;
   background: #ffce89;
-  font-size: 0.57rem;
+  font-size: 0.66rem;
   font-weight: 800;
   line-height: 1;
 }
@@ -346,7 +367,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
-  font-size: 0.83rem;
+  font-size: 0.9rem;
 }
 
 .tv-sound .small-btn {
@@ -418,6 +439,26 @@
 
 .tv-show-painting[data-art='cellar'] {
   background-image: url('/art/cellar.webp');
+}
+
+/*
+ * Around the table the guests are the picture, so the room steps back: portraits, names and
+ * ballot arrows have to read before the wallpaper does. The cellar's backdrop is the same
+ * painting as the framed door in front of it, so it goes soft enough not to compete; and
+ * the credits sit over a dimmed house.
+ */
+.tv-show:is([data-phase='parlour'], [data-phase='vote']) .tv-show-painting,
+.tv-show[data-phase='reveal'] .tv-show-painting[data-art='parlour'] {
+  filter: brightness(0.6) saturate(0.82);
+}
+
+.tv-show[data-phase='reveal'] .tv-show-painting[data-art='cellar'] {
+  filter: blur(0.55rem) brightness(0.5) saturate(0.85);
+  scale: 1.05;
+}
+
+.tv-show[data-phase='end'] .tv-show-painting {
+  filter: brightness(0.5) saturate(0.85);
 }
 
 .tv-show[data-phase='night'] .tv-show-painting {
@@ -593,6 +634,12 @@
   width: min(100%, clamp(1.85rem, 5.4dvh, 4.2rem));
 }
 
+/* One word and a token: at a full table it may lean a little past its own portrait before it is cut short. */
+.tv-shelf .tv-guest-tag {
+  max-width: none;
+  overflow: visible;
+}
+
 .tv-shelf .tv-guest-name {
   font-size: clamp(0.66rem, 1.17vw, 1.12rem);
 }
@@ -613,7 +660,7 @@
 }
 
 .tv-tutorial-page .tv-eyebrow {
-  color: #724639;
+  color: #5e372d;
 }
 
 .tv-tutorial-page h1 {
@@ -1062,29 +1109,49 @@
   color: #f8d59e;
 }
 
+/* The credits are the payoff: who was what, large enough to read from the sofa. */
 .tv-cast {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.38rem;
-  width: min(100%, max(25rem, 94dvh));
+  width: min(100%, 64rem);
 }
 
 .tv-cast .tv-guest {
-  flex: 0 1 clamp(2.2rem, 11dvh, 7rem);
-  padding: 0.2em;
+  flex: 0 1 7.2rem;
+  padding: 0.25rem 0.25rem 0.35rem;
   background: #251c25;
-  border: 1px solid var(--tv-frame);
-  border-radius: 0.28rem;
+  border: 2px solid var(--tv-frame);
+  border-radius: 0.32rem;
+}
+
+/* Nine or more make two rows of up to eight. */
+.tv-cast:has(.tv-guest:nth-child(9)) {
+  width: min(100%, 52rem);
 }
 
 .tv-cast:has(.tv-guest:nth-child(9)) .tv-guest {
   flex-basis: calc((100% - 2.66rem) / 8);
 }
 
+.tv-cast .tv-guest-name {
+  font-size: 1.02rem;
+}
+
+/* A role is never cut short here: "Mastermind" has to fit the narrow cards of a full table. */
+.tv-cast .tv-guest-tag {
+  max-width: none;
+  overflow: visible;
+}
+
+.tv-cast:has(.tv-guest:nth-child(9)) .tv-guest-tag {
+  font-size: 0.76rem;
+}
+
 .tv-cast .was-killer {
-  background: #41232c;
-  border-color: #9a5955;
+  background: #5a2531;
+  border-color: #e0766b;
 }
 
 .tv-cast .was-killer .tv-guest-tag {
@@ -1211,7 +1278,7 @@
   }
 }
 
-@media (max-height: 760px) and (min-aspect-ratio: 4 / 3) {
+@media (min-aspect-ratio: 4 / 3) {
   .tv-lobby {
     padding-block: 1rem 2.8rem;
   }
@@ -1230,14 +1297,12 @@
   }
 }
 
-@media (max-height: 650px) and (min-aspect-ratio: 4 / 3) {
-  .tv-estate {
-    height: clamp(13rem, 39dvh, 27rem);
-    min-height: 0;
-  }
-}
-
+/* A narrow, upright window is somebody previewing the TV on a phone: stack it, at ordinary type sizes. */
 @media (max-width: 680px) and (max-aspect-ratio: 4 / 3) {
+  html[data-screen='tv'] {
+    font-size: 100%;
+  }
+
   .tv-lobby {
     grid-template-columns: minmax(0, 1fr);
     align-content: start;

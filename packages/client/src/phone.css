@@ -113,7 +113,7 @@
 .phone .arrival-details,
 .phone .phase-date {
   color: var(--candle);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 750;
   letter-spacing: 0.11em;
   text-transform: uppercase;
@@ -247,11 +247,22 @@
 
 .phone .phone-bar .me {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
   align-items: center;
   gap: 0.5rem;
   min-width: 0;
+  /* Whose phone this is matters more than the chapter label: on a narrow screen the label gives way first. */
+  max-width: 62%;
   font-weight: 650;
+}
+
+.phone .phone-bar .phase-date {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .phone .phone-bar .me span {
@@ -488,11 +499,6 @@
   touch-action: none;
 }
 
-.phone .role-peek.killers {
-  border-color: #683739;
-  background: #f4af9a;
-}
-
 .phone .role-peek.sealed {
   grid-template-columns: auto minmax(0, 1fr);
   justify-items: start;
@@ -645,6 +651,12 @@
   border: 1px solid var(--phone-line);
   border-radius: 0.55rem;
   background: var(--phone-panel);
+}
+
+.phone .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .phone .feedback .face {

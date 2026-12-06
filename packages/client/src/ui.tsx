@@ -13,13 +13,20 @@ export function listNames(names: string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
-/** What each secret role is called on screen, with the emoji that goes with it everywhere. */
+/** What each secret role is called on screen. */
 export const ROLE_NAMES: Record<Role, string> = { guest: 'Guest', inspector: 'Inspector', doctor: 'Doctor', killer: 'Killer', mastermind: 'Mastermind' };
-export const ROLE_ICONS: Record<Role, string> = { guest: '🕯️', inspector: '🔎', doctor: '🩺', killer: '🔪', mastermind: '🎩' };
-export const roleLabel = (role: Role): string => `${ROLE_ICONS[role]} ${ROLE_NAMES[role]}`;
 
 export function RoleMark({ role }: { role: Role }) {
   return <img className="role-mark" src={`${import.meta.env.BASE_URL}art/roles/${role}.webp`} alt="" aria-hidden="true" />;
+}
+
+/** A role as it is written wherever the room is told one: its painted token, then its name. */
+export function RoleTag({ role }: { role: Role }) {
+  return (
+    <>
+      <RoleMark role={role} /> {ROLE_NAMES[role]}
+    </>
+  );
 }
 
 export function Brand({ className }: { className?: string }) {

@@ -32,6 +32,20 @@ Production images live under [packages/client/public/art](../packages/client/pub
 - CSS presentation runs from the public phase and existing reveal stage on the TV. Phone motion runs from its phase, selected control or held card. The shared reduced-motion rule removes animation and transitions while the game continues on the server clock.
 - [bots.ts](../packages/server/src/bots.ts) assigns each illustrated costume a practice bot name. [room.ts](../packages/server/src/room.ts) chooses the costume first and adds a number if a guest already uses the name.
 
+## Review pass
+
+A design review of the first build changed the following. The rules behind the changes are listed in [the design doc](DESIGN.md), section 9.
+
+- **TV type did not grow with the screen.** Labels sized in `rem` stayed at desktop sizes, so at 1080p the "Join on your phone" label was 12.5px and guest names under 15px, with wide empty margins around the lobby. [main.tsx](../packages/client/src/main.tsx) now marks the page as TV or phone, and [tv.css](../packages/client/src/tv.css) scales the root font with the screen. The lobby rules that used to apply only to short screens are the landscape default, and the smallest labels were raised.
+- **Backdrops competed with the content.** The parlour, vote, cellar and credits scenes dim their painting; the cellar also blurs it, because it is the same painting as the framed door in front of it.
+- **The parlour ring.** The table is slightly smaller so the names under the far seats clear its rim, and bot speech bubbles stay over the felt, where they used to cover neighbours' names at a full table.
+- **The credits** show larger portraits, mark the Killers with a strong border and fill, and use the painted role tokens. Emoji role icons are gone everywhere; `RoleTag` in [ui.tsx](../packages/client/src/ui.tsx) is the one way a role is written.
+- **The held role card** no longer changes colour for Killers.
+- **The character menu** greys and dashes characters other guests have taken. The drawing pad says "Draw a face here" while it is empty.
+- **Phone fixes.** The playtest rating buttons and the flag form's buttons had no layout rule (`.row`) and are spaced again. On a 320px screen the player's name was cut to two letters by the chapter label, which now gives way first.
+- **Loading.** The TV fetches the scene paintings while guests are joining. A guest whose look has not arrived yet shows an empty frame, where the old fallback briefly showed the Gent's portrait.
+- **Contrast.** Three labels on the paper cards were below 4.5:1 and were darkened.
+
 ## Verification
 
 - `npm run build`, `npm run typecheck` and all 65 automated tests passed on Node 24. The socket tests cover the full bot cast and name collisions with human guests.

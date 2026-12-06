@@ -5,7 +5,7 @@ import { audio, type Mood, type Sfx } from './audio.js';
 import { AvatarArt } from './avatar.js';
 import { CAUSES, HOST, pickLine, TUTORIAL } from './flavor.js';
 import { useCountdown, useElapsed, type RoomConnection } from './net.js';
-import { listNames, nameOf, nightNumber, RoleMark, ROLE_NAMES, roleLabel } from './ui.js';
+import { listNames, nameOf, nightNumber, RoleMark, ROLE_NAMES, RoleTag } from './ui.js';
 
 type Avatars = Record<PlayerId, Avatar>;
 type SceneArt = 'manor' | 'parlour' | 'morning' | 'cellar';
@@ -219,10 +219,9 @@ function Guest({ player, avatar, tag, className = '' }: { player: PublicPlayer; 
 }
 
 /** What the room knows about a guest who is out: the role they turned out to have. */
-function ghostTag(p: PublicPlayer): string {
-  if (!p.role) return p.eliminatedBy === 'murdered' ? '💀 murdered' : '🔒 in the cellar';
-  if (isKillerRole(p.role)) return roleLabel(p.role);
-  return `${p.eliminatedBy === 'murdered' ? '💀' : '🕊️'} ${ROLE_NAMES[p.role]}`;
+function ghostTag(p: PublicPlayer): ReactNode {
+  if (!p.role) return p.eliminatedBy === 'murdered' ? 'Murdered' : 'In the cellar';
+  return <RoleTag role={p.role} />;
 }
 
 function Shelf(props: { view: GameView; avatars: Avatars; connected: PlayerId[]; ghostsOnly: boolean; inSuspense: PlayerId | null }) {
@@ -278,6 +277,9 @@ function Ring(props: {
     at.set(p.id, edge[walked.findIndex((d) => d >= target)]!);
   });
 
+  const tableRx = W / 2 - size * 1.7 - 30;
+  const tableRy = H / 2 - size * 1.35 - 30;
+
   return (
     <svg className="tv-ring" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="The guests around the parlour table">
       <defs>
@@ -289,8 +291,9 @@ function Ring(props: {
           <stop offset="1" stopColor="#182928" />
         </radialGradient>
       </defs>
-      <ellipse className="tv-table-top" cx={W / 2} cy={H / 2 - 18} rx={W / 2 - size * 1.7} ry={H / 2 - size * 1.35} />
-      <ellipse className="tv-table-inlay" cx={W / 2} cy={H / 2 - 18} rx={W / 2 - size * 1.7 - 20} ry={H / 2 - size * 1.35 - 20} />
+      {/* Kept clear of the names under the seats on the far side. */}
+      <ellipse className="tv-table-top" cx={W / 2} cy={H / 2 - 18} rx={tableRx} ry={tableRy} />
+      <ellipse className="tv-table-inlay" cx={W / 2} cy={H / 2 - 18} rx={tableRx - 20} ry={tableRy - 20} />
       {arrows.map(({ from, to }) => {
         const a = at.get(from);
         const b = at.get(to);
@@ -337,9 +340,11 @@ function Ring(props: {
       {bubbles.map((line) => {
         const seat = at.get(line.from);
         if (!seat) return null;
-        // Speech bubbles sit part-way toward the middle of the table, clear of the names.
+        // Speech bubbles sit part-way toward the middle, and always over the felt: a bubble
+        // from the far side of a full table would otherwise land on its neighbours' names.
+        const reach = Math.max(0, tableRy - 45);
         const x = seat.x + (W / 2 - seat.x) * 0.5;
-        const y = seat.y + (H / 2 - 18 - seat.y) * 0.5;
+        const y = H / 2 - 18 + Math.max(-reach, Math.min(reach, (seat.y - (H / 2 - 18)) * 0.5));
         return (
           <foreignObject key={`${line.from}:${line.at}`} x={x - 210} y={y - 90} width="420" height="180">
             <div className="tv-bubble-box">
@@ -621,7 +626,7 @@ function EndScene({ view, avatars, onPlayAgain }: SceneProps & { onPlayAgain: ()
             player={p}
             avatar={avatars[p.id]}
             className={`${p.role && isKillerRole(p.role) ? 'was-killer' : ''} ${p.alive ? '' : 'is-dead'}`}
-            tag={p.role ? roleLabel(p.role) : undefined}
+            tag={p.role ? <RoleTag role={p.role} /> : undefined}
           />
         ))}
       </div>
